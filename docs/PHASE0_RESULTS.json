@@ -1,0 +1,70 @@
+{
+  "phase": 0,
+  "date": "2026-11-22",
+  "host": {
+    "os": "Fedora Linux 45 (Workstation Edition)",
+    "kernel": "7.3.4-300.fc45.x86_64",
+    "gnome_shell": "51.1",
+    "gtk4": "4.24.1",
+    "libadwaita": "1.10.0",
+    "libsoup3": "3.8.1",
+    "libportal_gtk4": "0.11.0",
+    "webkit2gtk_4_1": "2.54.2",
+    "webkitgtk_6_0": "2.54.2",
+    "javascriptcoregtk_4_1": "2.54.2",
+    "session": "Wayland (wayland-0), no X11",
+    "note": "Brief assumed Fedora 44 / GNOME 50 / libadwaita 1.9; actual host is Fedora 45 / GNOME 51.1 / libadwaita 1.10."
+  },
+  "method": "Ran real WebKitGTK 2.54.2 WebViews on the host session via flatpak-spawn --host, using GObject-introspection (typelibs WebKit2-4.1). No -devel packages were required for these probes. Corroborated with binary inspection (nm/strings) and crates.io / upstream research.",
+  "webrtc_probe": {
+    "api_stack": "WebKitGTK 4.1 (GTK3 + libsoup3, the same stack wry/Tauri2 use on Linux)",
+    "webkit_version": "2.54.2",
+    "settings_default_enable_webrtc": false,
+    "settings_default_enable_media_stream": true,
+    "on_secure_origin_https_web_whatsapp_com": {
+      "RTCPeerConnection": "undefined",
+      "RTCSessionDescription": "undefined",
+      "RTCIceCandidate": "undefined",
+      "MediaStream": "function",
+      "getUserMedia": "function",
+      "getDisplayMedia": "function",
+      "enumerateDevices": "function",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15"
+    },
+    "after_set_enable_webrtc_TRUE": "RTCPeerConnection still undefined -> setting is a no-op; build lacks ENABLE_WEB_RTC",
+    "whatsapp_load": {
+      "title": "WhatsApp Web",
+      "url": "https://web.whatsapp.com/",
+      "qr_rendered_at_load_finished": false,
+      "note": "Page loads. QR/login + session persistence not verified (requires phone link)."
+    }
+  },
+  "binary_inspection": {
+    "libwebkit2gtk-4.1.so.0": {
+      "RTCPeerConnection_strings": 3,
+      "heavy_webrtc_symbols": false
+    },
+    "libwebkitgtk-6.0.so.0": {
+      "RTCPeerConnection_strings": 0,
+      "heavy_webrtc_symbols": false
+    },
+    "conclusion": "Both 4.1 and 6.0 built without ENABLE_WEB_RTC (WebKit default is OFF; depends on ENABLE_MEDIA_STREAM which IS on, explaining getUserMedia presence)."
+  },
+  "isolation_probe": {
+    "mechanism": "two persistent WebKit2.WebContext with distinct data dirs",
+    "cookie_A": "p0leak=A",
+    "cookie_B": "",
+    "localStorage_B": null,
+    "cookie_isolated": true,
+    "localstorage_isolated": true,
+    "result": "PASS"
+  },
+  "pending_requires_build_env": [
+    "A1: Tauri 2 unstable Window::add_child layout trial (10 webviews): bounds, hide/show, switch latency, memory, 200 create/destroy leak",
+    "A2: native GtkStack via wry build_gtk: switch latency, drag smoothness, memory",
+    "CEF: tauri-runtime-cef 3.0.0-alpha.7 build, bundle size, memory, idle CPU, sandbox, build time",
+    "Real getUserMedia (mic+cam) and getDisplayMedia (ScreenCast portal) with a human approving portal prompts",
+    "WhatsApp QR login + session persistence across restart (needs a phone)"
+  ],
+  "blocked_on": "Native builds need WebKitGTK/GTK -devel packages on the host (webkit2gtk4.1-devel, gtk3-devel, libsoup3-devel, plus GTK4 set for CEF). These require `sudo dnf install` (interactive, needs the user). CEF additionally downloads ~1.5 GB extracted."
+}

@@ -1,0 +1,85 @@
+[package]
+name = "ar-whatsapp-manager"
+version = "0.1.0"
+description = "AR WhatsApp Manager - Multi-account WhatsApp Web wrapper for GNOME"
+authors = ["AR WhatsApp Manager Team"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[dependencies]
+# Tauri core
+tauri = { version = "2.12", features = ["macros", "unstable"] }
+tauri-build = { version = "2.12", features = [] }
+
+# Async runtime
+tokio = { version = "1.40", features = ["full", "macros", "rt-multi-thread"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+# Account storage
+rusqlite = { version = "0.31", features = ["bundled", "modern_sqlite", "serde_json"] }
+uuid = { version = "1.8", features = ["v4", "serde", "fast-rng"] }
+directories = "5.0"
+
+# Settings
+config = "0.14"
+figment = { version = "0.11", features = ["serde", "toml"] }
+
+# D-Bus / Portals
+zbus = { version = "4.4", features = ["serde", "xml", "names", "futures", "tokio"] }
+zvariant = { version = "5.0", features = ["serde", "derive"] }
+ashpd = { version = "0.7", features = ["gtk4", "notifications", "file-transfer", "background", "applications", "settings"] }
+
+# Notifications
+notify-rust = { version = "4.11", features = ["dbus"] }
+
+# File watching
+notify = { version = "6.1", features = ["tokio"] }
+
+# Image processing
+image = { version = "0.25", features = ["png", "jpeg", "webp"] }
+
+# Crypto for app lock
+argon2 = { version = "0.5", features = ["std"] }
+zeroize = "1.8"
+secrecy = "0.10"
+
+# System integration
+desktop-entry = "0.3"
+xdg = "0.10"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+tracing-appender = "0.6"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Utilities
+once_cell = "1.19"
+parking_lot = "0.12"
+smallvec = "1.13"
+bitflags = "2.5"
+
+# Engine abstraction - will be conditionally compiled
+# wry = { version = "0.60", features = ["gtk4", "libwebkit", "tauri", "unstable"] }  // WebKitGTK
+# cef = { version = "0.60", features = [] }  // CEF (when Tauri 3 + tauri-runtime-cef)
+
+[build-dependencies]
+tauri-build = { version = "2.12", features = [] }
+
+[features]
+default = ["engine-wry"]
+engine-wry = ["tauri/unstable"]
+engine-cef = []
+
+[[bin]]
+name = "phase0_runner"
+path = "src/bin/phase0_runner.rs"

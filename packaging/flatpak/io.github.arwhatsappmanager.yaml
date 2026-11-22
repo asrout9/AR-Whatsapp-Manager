@@ -1,0 +1,80 @@
+flatpak-builder --install-deps-from=flathub --install --user --force-clean build-dir io.github.arwhatsappmanager.yaml
+
+---
+# Flatpak manifest for AR WhatsApp Manager
+app-id: io.github.arwhatsappmanager
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: ar-whatsapp-manager
+finish-args:
+  # Wayland support
+  - --socket=wayland
+  - --socket=fallback-x11
+  # Audio
+  - --socket=pulseaudio
+  - --socket=pipewire
+  # GPU acceleration
+  - --device=dri
+  # IPC for single instance
+  - --share=ipc
+  # D-Bus access
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.portal.Background
+  - --talk-name=org.freedesktop.portal.FileTransfer
+  - --talk-name=org.freedesktop.portal.OpenURI
+  - --talk-name=org.freedesktop.portal.Settings
+  - --talk-name=org.freedesktop.FileManager1
+  # File access
+  - --filesystem=xdg-download:rw
+  - --filesystem=xdg-documents:rw
+  - --filesystem=xdg-pictures:rw
+  - --filesystem=xdg-videos:rw
+  - --filesystem=xdg-music:rw
+  # WebKit sandbox
+  - --env=WEBKIT_FORCE_SANDBOX=0
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /man
+  - /share/doc
+  - /share/gtk-doc
+  - /share/man
+  - /share/pkgconfig
+  - '*.la'
+  - '*.a'
+modules:
+  - name: ar-whatsapp-manager
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/bin
+      - install -Dm755 ar-whatsapp-manager /app/bin/ar-whatsapp-manager
+      - install -Dm644 packaging/desktop/ar-whatsapp-manager.desktop /app/share/applications/ar-whatsapp-manager.desktop
+      - install -Dm644 packaging/icons/512x512.png /app/share/icons/hicolor/512x512/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/256x256.png /app/share/icons/hicolor/256x256/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/128x128.png /app/share/icons/hicolor/128x128/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/64x64.png /app/share/icons/hicolor/64x64/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/48x48.png /app/share/icons/hicolor/48x48/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/32x32.png /app/share/icons/hicolor/32x32/apps/ar-whatsapp-manager.png
+      - install -Dm644 packaging/icons/16x16.png /app/share/icons/hicolor/16x16/apps/ar-whatsapp-manager.png
+    sources:
+      - type: file
+        path: target/release/ar-whatsapp-manager
+        dest-filename: ar-whatsapp-manager
+      - type: file
+        path: packaging/desktop/ar-whatsapp-manager.desktop
+      - type: file
+        path: packaging/icons/512x512.png
+      - type: file
+        path: packaging/icons/256x256.png
+      - type: file
+        path: packaging/icons/128x128.png
+      - type: file
+        path: packaging/icons/64x64.png
+      - type: file
+        path: packaging/icons/48x48.png
+      - type: file
+        path: packaging/icons/32x32.png
+      - type: file
+        path: packaging/icons/16x16.png

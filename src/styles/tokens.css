@@ -1,0 +1,185 @@
+/* Adwaita Design Tokens - CSS Custom Properties */
+/* Based on libadwaita 1.9 named colors */
+
+:root {
+  /* Base colors - Light theme (Adwaita default) */
+  --adwaita-bg: #f6f5f4;
+  --adwaita-bg-alt: #ffffff;
+  --adwaita-fg: #1c1b1a;
+  --adwaita-fg-alt: #3d3b3a;
+  
+  /* Text colors */
+  --adwaita-text: #1c1b1a;
+  --adwaita-text-secondary: #5e5c5a;
+  --adwaita-text-tertiary: #8c8a88;
+  --adwaita-text-disabled: #bdbab8;
+  
+  /* Border colors */
+  --adwaita-border: #d6d4d2;
+  --adwaita-border-alt: #e6e4e2;
+  
+  /* Accent colors (Blue - default Adwaita accent) */
+  --adwaita-accent-bg: #3584e4;
+  --adwaita-accent-fg: #ffffff;
+  --adwaita-accent-hover: #1c71d8;
+  --adwaita-accent-active: #185abc;
+  
+  /* Accent variants for different accent colors */
+  --adwaita-accent-red-bg: #e01b24;
+  --adwaita-accent-orange-bg: #e66100;
+  --adwaita-accent-yellow-bg: #c18401;
+  --adwaita-accent-green-bg: #1a803e;
+  --adwaita-accent-teal-bg: #007c83;
+  --adwaita-accent-blue-bg: #3584e4;
+  --adwaita-accent-purple-bg: #7443d1;
+  --adwaita-accent-pink-bg: #c03191;
+  --adwaita-accent-brown-bg: #8b572a;
+  --adwaita-accent-slate-bg: #55687a;
+  
+  /* Semantic colors */
+  --adwaita-success-bg: #1a803e;
+  --adwaita-success-fg: #ffffff;
+  --adwaita-warning-bg: #c18401;
+  --adwaita-warning-fg: #1c1b1a;
+  --adwaita-error-bg: #e01b24;
+  --adwaita-error-fg: #ffffff;
+  --adwaita-destructive-bg: #e01b24;
+  --adwaita-destructive-fg: #ffffff;
+  
+  /* Surface colors */
+  --adwaita-card-bg: #ffffff;
+  --adwaita-card-border: #d6d4d2;
+  --adwaita-card-shadow: 0 1px 3px rgba(28, 27, 26, 0.1), 0 1px 2px rgba(28, 27, 26, 0.06);
+  
+  /* Sidebar colors */
+  --adwaita-sidebar-bg: #ffffff;
+  --adwaita-sidebar-border: #d6d4d2;
+  --adwaita-sidebar-row-hover: #f6f5f4;
+  --adwaita-sidebar-row-active: #e8f0fa;
+  --adwaita-sidebar-row-active-border: #3584e4;
+  
+  /* Header bar colors */
+  --adwaita-headerbar-bg: #ffffff;
+  --adwaita-headerbar-border: #d6d4d2;
+  --adwaita-headerbar-shadow: 0 1px 2px rgba(28, 27, 26, 0.1);
+  
+  /* Spacing scale (8px base) */
+  --adwaita-space-1: 4px;
+  --adwaita-space-2: 8px;
+  --adwaita-space-3: 12px;
+  --adwaita-space-4: 16px;
+  --adwaita-space-5: 20px;
+  --adwaita-space-6: 24px;
+  --adwaita-space-8: 32px;
+  --adwaita-space-10: 40px;
+  --adwaita-space-12: 48px;
+  
+  /* Border radius */
+  --adwaita-radius-sm: 4px;
+  --adwaita-radius-md: 8px;
+  --adwaita-radius-lg: 12px;
+  --adwaita-radius-xl: 16px;
+  --adwaita-radius-full: 9999px;
+  
+  /* Typography */
+  --adwaita-font-family: 'Adwaita Sans', 'Cantarell', system-ui, -apple-system, sans-serif;
+  --adwaita-font-mono: 'Monospace', 'Adwaita Mono', monospace;
+  --adwaita-font-size-sm: 0.8125rem;  /* 13px */
+  --adwaita-font-size-base: 0.9375rem; /* 15px */
+  --adwaita-font-size-lg: 1.0625rem;  /* 17px */
+  --adwaita-font-size-xl: 1.25rem;    /* 20px */
+  --adwaita-font-size-2xl: 1.5rem;    /* 24px */
+  --adwaita-font-weight-normal: 400;
+  --adwaita-font-weight-medium: 500;
+  --adwaita-font-weight-bold: 600;
+  
+  /* Transition durations */
+  --adwaita-duration-fast: 100ms;
+  --adwaita-duration-normal: 150ms;
+  --adwaita-duration-slow: 250ms;
+  --adwaita-easing: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --adwaita-easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+  
+  /* Shadows */
+  --adwaita-shadow-sm: 0 1px 2px rgba(28, 27, 26, 0.05);
+  --adwaita-shadow-md: 0 4px 8px rgba(28, 27, 26, 0.08), 0 2px 4px rgba(28, 27, 26, 0.06);
+  --adwaita-shadow-lg: 0 12px 24px rgba(28, 27, 26, 0.1), 0 4px 8px rgba(28, 27, 26, 0.08);
+  
+  /* Z-index scale */
+  --adwaita-z-dropdown: 100;
+  --adwaita-z-popover: 200;
+  --adwaita-z-tooltip: 300;
+  --adwaita-z-toast: 400;
+  --adwaita-z-modal: 500;
+  --adwaita-z-modal-backdrop: 450;
+}
+
+/* Dark theme */
+[data-theme="dark"] {
+  --adwaita-bg: #1e1e1e;
+  --adwaita-bg-alt: #2d2d2d;
+  --adwaita-fg: #f6f5f4;
+  --adwaita-fg-alt: #d6d4d2;
+  
+  --adwaita-text: #f6f5f4;
+  --adwaita-text-secondary: #bdbab8;
+  --adwaita-text-tertiary: #8c8a88;
+  --adwaita-text-disabled: #6b6967;
+  
+  --adwaita-border: #3d3b3a;
+  --adwaita-border-alt: #4d4b4a;
+  
+  --adwaita-accent-bg: #4a9bff;
+  --adwaita-accent-fg: #1c1b1a;
+  --adwaita-accent-hover: #6ab0ff;
+  --adwaita-accent-active: #3584e4;
+  
+  --adwaita-card-bg: #2d2d2d;
+  --adwaita-card-border: #3d3b3a;
+  --adwaita-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  
+  --adwaita-sidebar-bg: #2d2d2d;
+  --adwaita-sidebar-border: #3d3b3a;
+  --adwaita-sidebar-row-hover: #3d3b3a;
+  --adwaita-sidebar-row-active: #3584e4;
+  --adwaita-sidebar-row-active-border: #4a9bff;
+  
+  --adwaita-headerbar-bg: #2d2d2d;
+  --adwaita-headerbar-border: #3d3b3a;
+  --adwaita-headerbar-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  
+  --adwaita-success-bg: #3ec95a;
+  --adwaita-success-fg: #1c1b1a;
+  --adwaita-warning-bg: #f5c200;
+  --adwaita-warning-fg: #1c1b1a;
+  --adwaita-error-bg: #ff5a5a;
+  --adwaita-error-fg: #1c1b1a;
+  --adwaita-destructive-bg: #ff5a5a;
+  --adwaita-destructive-fg: #1c1b1a;
+}
+
+/* High contrast mode */
+@media (prefers-contrast: high) {
+  :root {
+    --adwaita-border: #000;
+    --adwaita-border-alt: #000;
+    --adwaita-text-secondary: #000;
+    --adwaita-text-tertiary: #000;
+  }
+  
+  [data-theme="dark"] {
+    --adwaita-border: #fff;
+    --adwaita-border-alt: #fff;
+    --adwaita-text-secondary: #fff;
+    --adwaita-text-tertiary: #fff;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --adwaita-duration-fast: 0ms;
+    --adwaita-duration-normal: 0ms;
+    --adwaita-duration-slow: 0ms;
+  }
+}

@@ -1,0 +1,103 @@
+/* Global Application Styles */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background-color: var(--adwaita-bg);
+  color: var(--adwaita-text);
+}
+
+.app.loading {
+  background-color: var(--adwaita-bg);
+}
+
+.app-content {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Account Area */
+.account-area {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--adwaita-bg);
+  /* Match WhatsApp Web background to avoid white flash */
+  background-color: #f0f2f5;
+}
+
+[data-theme="dark"] .account-area {
+  background-color: #111b21;
+}
+
+/* Webview container */
+.webview-container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.webview-container iframe,
+.webview-container webview {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background-color: transparent;
+}
+
+/* Responsive sidebar */
+@media (max-width: 720px) {
+  .app-content {
+    position: relative;
+  }
+  
+  .sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: var(--adwaita-z-dropdown);
+    transform: translateX(-100%);
+    transition: transform var(--adwaita-duration-normal) var(--adwaita-easing);
+    box-shadow: var(--adwaita-shadow-lg);
+  }
+  
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  
+  .sidebar-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.3);
+    z-index: calc(var(--adwaita-z-dropdown) - 1);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--adwaita-duration-normal) var(--adwaita-easing),
+                visibility var(--adwaita-duration-normal) var(--adwaita-easing);
+  }
+  
+  .sidebar-overlay.visible {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* Print styles */
+@media print {
+  .sidebar,
+  .header-bar,
+  .toast-container,
+  .modal-backdrop {
+    display: none !important;
+  }
+  
+  .account-area {
+    height: auto !important;
+  }
+}

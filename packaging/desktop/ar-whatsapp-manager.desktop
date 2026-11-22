@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=AR WhatsApp Manager
+GenericName=WhatsApp Multi-Account Manager
+Comment=Manage multiple WhatsApp Web accounts with isolated sessions
+Exec=ar-whatsapp-manager %U
+Icon=ar-whatsapp-manager
+Terminal=false
+Categories=Network;InstantMessaging;GTK;
+StartupNotify=true
+StartupWMClass=ar-whatsapp-manager
+DBusActivatable=true
+MimeType=image/*;video/*;audio/*;application/pdf;text/plain;text/uri-list;x-scheme-handler/whatsapp;x-scheme-handler/wa;
+Actions=NewAccount;
+
+[Desktop Action NewAccount]
+Name=New Account
+Exec=ar-whatsapp-manager --new-account
