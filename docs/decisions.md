@@ -30,3 +30,12 @@
 - Installing build deps requires `sudo dnf install` on the host (interactive password) — agent cannot do this unattended.
 - CEF path downloads ~1.5 GB.
 - Final call/persistence verification needs the physical screen, camera/mic, portal approvals, and a phone to scan the QR.
+
+## 2026-11-22 — Path B selected by user; build environment
+
+- User chose **Path B (CEF)** from the Phase 0 options (Recommended). Engine decision: CEF / Chromium 154 via `tauri-runtime-cef` 3.0.0-alpha.7, Tauri 3 alpha, GTK4.
+- Host build deps are **not yet installed** (`gtk3-devel`, `gtk4-devel`, `webkit2gtk4.1-devel`, `libadwaita-devel`, `libsoup3-devel` all absent). Install needs interactive `sudo dnf` → **user must run it**.
+- **Build filesystem:** the project is on a **fuseblk** mount (`/run/media/...`, NTFS/exFAT). Cargo `target/` on FUSE is slow and error-prone (case-insensitivity, hardlink/symlink limits). Decision: build artifacts go to a **native btrfs** path via `CARGO_TARGET_DIR=$HOME/.cache/arwm/target`. Source stays on the drive.
+- **Build entrypoint:** `scripts/build-host.sh` sets `PATH` (adds `~/.cargo/bin`), `CARGO_TARGET_DIR`, `cd src-tauri`, then `exec cargo "$@"`. Run on host: `flatpak-spawn --host sh scripts/build-host.sh <cargo args>`.
+- Host toolchain: `rustc`/`cargo` **1.100.0**. Disk free: 319 GB (project fuseblk), 455 GB (btrfs `/`). RAM: 15 GiB total, ~6 GiB available.
+- CEF note: the `cef` crate downloads the Chromium 154 binary distribution (~1.5 GB) on first build; each CEF version bump changes the download cache key.
