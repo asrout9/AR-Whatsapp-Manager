@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>CEF Probe</title>
+  <style>
+    body { font: 14px monospace; background: #1e1e2e; color: #cdd6f4; padding: 16px; }
+    #out { white-space: pre-wrap; }
+    .ok { color: #a6e3a1; } .bad { color: #f38ba8; }
+  </style>
+</head>
+<body>
+  <h3>CEF WebRTC / media probe</h3>
+  <div id="out">running…</div>
+  <script>
+    (function () {
+      var md = navigator.mediaDevices || {};
+      var r = {
+        isSecureContext: window.isSecureContext,
+        RTCPeerConnection: typeof RTCPeerConnection,
+        RTCSessionDescription: typeof RTCSessionDescription,
+        RTCIceCandidate: typeof RTCIceCandidate,
+        MediaStream: typeof MediaStream,
+        getUserMedia: typeof md.getUserMedia,
+        getDisplayMedia: typeof md.getDisplayMedia,
+        enumerateDevices: typeof md.enumerateDevices,
+        userAgent: navigator.userAgent
+      };
+      var line = "PHASE0_CEF_RESULT:" + JSON.stringify(r);
+      console.log(line);
+      document.title = "RTCPeerConnection=" + r.RTCPeerConnection;
+      document.getElementById("out").textContent = JSON.stringify(r, null, 2);
+    })();
+  </script>
+</body>
+</html>

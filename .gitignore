@@ -47,6 +47,10 @@ coverage/
 __pycache__/
 *.pyc
 
+# Spike build artifacts
+spikes/*/gen/
+spikes/*/target/
+
 # Misc
 *.pem
 *.key

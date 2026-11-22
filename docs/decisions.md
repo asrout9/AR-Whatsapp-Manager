@@ -39,3 +39,13 @@
 - **Build entrypoint:** `scripts/build-host.sh` sets `PATH` (adds `~/.cargo/bin`), `CARGO_TARGET_DIR`, `cd src-tauri`, then `exec cargo "$@"`. Run on host: `flatpak-spawn --host sh scripts/build-host.sh <cargo args>`.
 - Host toolchain: `rustc`/`cargo` **1.100.0**. Disk free: 319 GB (project fuseblk), 455 GB (btrfs `/`). RAM: 15 GiB total, ~6 GiB available.
 - CEF note: the `cef` crate downloads the Chromium 154 binary distribution (~1.5 GB) on first build; each CEF version bump changes the download cache key.
+
+## 2026-11-22 — Path B (CEF) confirmed on real hardware
+
+- Built `spikes/cef-probe` (Tauri 3.0.0-alpha.6 + tauri-runtime-cef 3.0.0-alpha.7, Chromium 154, GTK4) and ran it on the host Wayland session. CEF window opened; page console captured via `WebviewWindowBuilderCefExt::on_console_message`.
+- **WebRTC confirmed present in CEF**: `RTCPeerConnection`, `RTCSessionDescription`, `RTCIceCandidate`, `MediaStream`, `getUserMedia`, `getDisplayMedia`, `enumerateDevices` all `"function"` on a secure context; UA `Chrome/154.0.0.0`. This is the exact inverse of WebKitGTK (all but MediaStream/getUserMedia were `undefined`). ⇒ **Path B is the engine.**
+- **Version resolution**: `tauri` 3.0.0-alpha.6 requires `tauri-build` `^3.0.0-alpha.4` (pin `=3.0.0-alpha.4`). `tauri-runtime-cef` depends on `tauri` with `default-features=false, features=["gtk4"]` (no wry/GTK3 — no conflict with CEF's GTK4).
+- **Build**: artifacts go to `CARGO_TARGET_DIR=$HOME/.cache/arwm/target` (btrfs) to avoid the project's fuseblk mount. `cef-dll-sys` downloads CEF (~1.5 GB) into `target/debug/build/cef-dll-sys/*/out/cef_linux_x86_64/`; running the binary needs `LD_LIBRARY_PATH` pointed there (see `scripts/phase0_measure_cef.sh`). Full build ~10 min; incremental 5–30 s. `generate_context!` requires an icon at `icons/icon.png` (added; generated via Python stdlib, no PIL).
+- **Measured (1 window, debug, static page)**: bundle 1.5 GB on disk; ~1.03 GB RSS across 8 processes (browser ~374 MB + 5 zygotes + utility); **idle CPU ~1 core in the browser process** — FLAGGED. `--disable-gpu-vsync` did not help; hardware GL (Intel Iris Xe) is present. Mitigation for Phase 1: offscreen/windowless rendering for hidden/warm accounts, release build, re-measure. This is a rendering/runtime issue, not a capability gap, so it does not change the engine choice.
+- **Sandbox**: disabled for the probe (host has no setuid `chrome-sandbox`; unprivileged user namespaces enabled). Production: ship the setuid helper (or rely on userns) and use `SandboxPolicy::Auto`.
+- **Risks recorded**: CEF alpha maturity, 4–8 week Chromium bump cadence (each = new pinned CEF + cache key), 1.5 GB bundle / ~1 GB base RSS, GTK3/GTK4 single-major lock, and idle-CPU optimization.
