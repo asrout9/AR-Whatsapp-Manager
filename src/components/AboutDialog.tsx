@@ -1,5 +1,5 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from './AppIcon';
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -7,11 +7,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="about-dialog" style={{ maxWidth: '480px' }}>
       <div style={{ textAlign: 'center', marginBottom: 'var(--adwaita-space-6)' }}>
-        <svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ marginBottom: 'var(--adwaita-space-4)' }}>
-          <circle cx="48" cy="48" r="42" stroke="var(--adwaita-accent-bg)" strokeWidth="3" strokeDasharray="8 4" />
-          <path d="M24 54c0-19.878 16.122-36 36-36h24c13.255 0 24 10.745 24 24v12H24v-12z" fill="var(--adwaita-accent-bg)" />
-          <path d="M60 42c0-13.255 10.745-24 24-24h12v36H72c-13.255 0-24-10.745-24-24z" fill="var(--adwaita-accent-bg)" />
-        </svg>
+        <AppIcon size={84} style={{ display: 'inline-block', marginBottom: 'var(--adwaita-space-4)' }} />
         <h1 style={{ fontSize: 'var(--adwaita-font-size-2xl)', fontWeight: 'var(--adwaita-font-weight-bold)', marginBottom: 'var(--adwaita-space-1)' }}>
           AR WhatsApp Manager
         </h1>

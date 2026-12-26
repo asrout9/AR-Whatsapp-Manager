@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use anyhow::Result;
-use tracing::{info, debug};
+use tracing::info;
 
 /// Manages isolated profile directories for each account
 pub struct ProfileManager {

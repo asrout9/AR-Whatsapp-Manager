@@ -12,14 +12,6 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'settings': ['src/features/settings'],
-          'vendor': ['react', 'react-dom', 'zustand', 'i18next', 'react-i18next'],
-        },
-      },
-    },
   },
   server: {
     port: 1420,

@@ -1,302 +1,513 @@
-//! AR WhatsApp Manager - Main entry point
+//! AR WhatsApp Manager - Main entry point (CEF / Tauri 3).
+//!
+//! Phase 1a foundation: boots a Tauri 3 app on the CEF (Chromium 154) runtime,
+//! verifies WebRTC is present (Phase 0 verdict), loads settings, constructs the
+//! account manager and CEF engine, and opens the app shell window.
+//!
+//! The rich desktop-integration modules (share / dbus / notifications / badge /
+//! diagnostics) are kept on disk as reference and wired back in as their phases
+//! land; they are intentionally not part of this compiling foundation yet.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::Arc;
 
+use tauri::Manager;
+use tauri_runtime_cef::{Cef, CefRuntime, SandboxPolicy, WebviewWindowBuilderCefExt};
+
 mod accounts;
+mod commands;
+mod deep_link;
 mod engine;
-mod share;
-mod dbus;
-mod notifications;
 mod settings;
-mod badge;
-mod diagnostics;
-mod phase0_test;
 
 use accounts::AccountManager;
+use engine::cef::CefEngine;
 use engine::{Engine, EngineType};
 use settings::Settings;
-use notifications::NotificationManager;
-use share::ShareManager;
-use dbus::DBusService;
-use badge::BadgeManager;
-use diagnostics::DiagnosticsManager;
+#[cfg(target_os = "linux")]
+use x11_dl::xlib;
 
+/// Application state shared with Tauri commands.
 #[derive(Clone)]
-struct AppState {
-    account_manager: Arc<AccountManager>,
-    engine: Arc<dyn Engine>,
-    settings: Arc<tokio::sync::RwLock<Settings>>,
-    notification_manager: Arc<NotificationManager>,
-    share_manager: Arc<ShareManager>,
-    dbus_service: Arc<DBusService>,
-    badge_manager: Arc<BadgeManager>,
-    diagnostics: Arc<DiagnosticsManager>,
+pub struct AppState {
+    pub account_manager: Arc<AccountManager>,
+    pub engine: Arc<dyn Engine>,
+    pub settings: Arc<tokio::sync::RwLock<Settings>>,
 }
 
-fn main() -> anyhow::Result<()> {
-    // Initialize logging
+#[cfg(target_os = "windows")]
+pub const CHROME_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+#[cfg(not(target_os = "windows"))]
+pub const CHROME_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/// Result alias used by the IPC command surface (errors serialize to a String
+/// for the frontend).
+pub type Result<T, E = String> = std::result::Result<T, E>;
+
+#[tauri_runtime_cef::cef_entry_point]
+fn main() {
+    // Initialize logging.
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
 
-    tracing::info!("Starting AR WhatsApp Manager");
+    tracing::info!("Starting AR WhatsApp Manager (CEF runtime)");
 
-    // Load settings
-    let settings = Arc::new(tokio::sync::RwLock::new(Settings::load()?));
-    
-    // Determine engine type from settings
+    // Forward deep-link invocations (or duplicate launches) to an already-running instance.
+    let initial_deep_link = deep_link::extract_deep_link_from_args(std::env::args());
+    if !std::env::args().any(|a| a.starts_with("--type="))
+        && deep_link::try_forward_to_running_instance(initial_deep_link.as_deref())
+    {
+        return;
+    }
+
+    // Clean up stale Chromium singleton locks before CEF initializes.
+    cleanup_stale_singleton_locks();
+
+    // Load settings before we build the app so the engine type is known.
+    let settings = Arc::new(
+        tokio::sync::RwLock::new(Settings::load().expect("failed to load settings")),
+    );
     let engine_type = settings.blocking_read().engine_type();
-    tracing::info!("Using engine: {:?}", engine_type);
+    tracing::info!("Configured engine: {:?}", engine_type);
 
-    // Create engine instance
-    let engine: Arc<dyn Engine> = match engine_type {
-        EngineType::Wry => {
-            #[cfg(feature = "engine-wry")]
-            {
-                Arc::new(engine::wry_gtk::WryEngine::new(settings.clone())?)
+    if engine_type != EngineType::Cef {
+        tracing::warn!(
+            "Settings request a non-CEF engine ({:?}); this build only ships the \
+             CEF engine (Phase 0: WebKitGTK has WebRTC compiled out). Falling back to CEF.",
+            engine_type
+        );
+    }
+
+    // Probe only: disable the Chromium sandbox. This host has no setuid
+    // chrome-sandbox helper. The shipped app will use `SandboxPolicy::Auto` and
+    // package the setuid helper; see docs/decisions.md.
+    let cef = Cef::default()
+        .allow_chromium_command_line_args(true)
+        .sandbox(SandboxPolicy::Disabled)
+        .user_agent(CHROME_USER_AGENT)
+        .autoplay(tauri_runtime_cef::AutoplayPolicy::NoUserGestureRequired)
+        .component_updates(false)
+        .disable_features([
+            "ProfileErrorDialog",
+            "CalculateNativeWinOcclusion",
+            "IntensiveWakeUpThrottling",
+            "FreezeBackgroundTabs",
+            "HighEfficiencyModeAvailable",
+            "AutomaticTabDiscarding",
+            "MemorySaverModePolicy",
+        ])
+        .command_line_arg("no-profile-error-dialog", None::<String>)
+        .command_line_arg("disable-background-timer-throttling", None::<String>)
+        .command_line_arg("disable-backgrounding-occluded-windows", None::<String>)
+        .command_line_arg("disable-renderer-backgrounding", None::<String>)
+        .command_line_arg("disable-backing-store-limit", None::<String>)
+        .command_line_arg("disable-hang-monitor", None::<String>);
+
+    tauri::Builder::<CefRuntime>::new()
+        .runtime(cef)
+        .manage(settings)
+        .on_web_content_process_terminate(|webview, termination| {
+            tracing::warn!(
+                "Webview '{}' content process terminated: {:?}",
+                webview.label(),
+                termination
+            );
+            if webview.label().starts_with("account-") {
+                tracing::info!("Auto-reloading terminated account webview '{}'", webview.label());
+                let _ = webview.reload();
             }
-            #[cfg(not(feature = "engine-wry"))]
-            {
-                anyhow::bail!("Wry engine not compiled in. Enable 'engine-wry' feature or use CEF engine.")
-            }
-        }
-        EngineType::Cef => {
-            #[cfg(feature = "engine-cef")]
-            {
-                Arc::new(engine::cef::CefEngine::new(settings.clone())?)
-            }
-            #[cfg(not(feature = "engine-cef"))]
-            {
-                anyhow::bail!("CEF engine not compiled in. Enable 'engine-cef' feature.")
-            }
-        }
-    };
-
-    // Initialize managers
-    let account_manager = Arc::new(AccountManager::new(settings.clone(), engine.clone())?);
-    let notification_manager = Arc::new(NotificationManager::new(settings.clone(), account_manager.clone())?);
-    let share_manager = Arc::new(ShareManager::new(account_manager.clone())?);
-    let dbus_service = Arc::new(DBusService::new(
-        account_manager.clone(),
-        share_manager.clone(),
-        notification_manager.clone(),
-    )?);
-    let badge_manager = Arc::new(BadgeManager::new(account_manager.clone())?);
-    let diagnostics = Arc::new(DiagnosticsManager::new(engine.clone(), account_manager.clone())?);
-
-    let app_state = AppState {
-        account_manager: account_manager.clone(),
-        engine: engine.clone(),
-        settings: settings.clone(),
-        notification_manager: notification_manager.clone(),
-        share_manager: share_manager.clone(),
-        dbus_service: dbus_service.clone(),
-        badge_manager: badge_manager.clone(),
-        diagnostics: diagnostics.clone(),
-    };
-
-    // Start D-Bus service (single instance)
-    let mut dbus_service_clone = (*dbus_service).clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = dbus_service_clone.start().await {
-            tracing::error!("Failed to start D-Bus service: {}", e);
-        }
-    });
-
-    // Restore accounts on startup
-    account_manager.restore_accounts()?;
-
-    // Handle CLI arguments (--share, etc.)
-    handle_cli_args(&app_state)?;
-
-    // Build Tauri app
-    tauri::Builder::default()
-        .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(app_state)
-        .setup(|app| {
-            // Set up global shortcuts
-            setup_global_shortcuts(app, &app_state)?;
-            
-            // Set up window event handlers
-            setup_window_handlers(app, &app_state)?;
-            
-            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            // Account management
-            accounts::commands::create_account,
-            accounts::commands::update_account,
-            accounts::commands::delete_account,
-            accounts::commands::list_accounts,
-            accounts::commands::reorder_accounts,
-            accounts::commands::set_active_account,
-            accounts::commands::get_active_account,
-            
-            // Engine operations
-            engine::commands::navigate,
-            engine::commands::reload,
-            engine::commands::set_zoom,
-            engine::commands::get_zoom,
-            engine::commands::eval_init_script,
-            
-            // Settings
-            settings::commands::get_settings,
-            settings::commands::update_settings,
-            settings::commands::reset_settings,
-            settings::commands::open_data_folder,
-            
-            // Share
-            share::commands::stage_files,
-            share::commands::stage_text,
-            share::commands::clear_staged_files,
-            share::commands::get_staged_files,
-            share::commands::pick_account_for_share,
-            share::commands::complete_share,
-            
-            // Notifications
-            notifications::commands::get_notification_settings,
-            notifications::commands::update_notification_settings,
-            
-            // Badge
-            badge::commands::get_unread_counts,
-            
-            // Diagnostics
-            diagnostics::commands::get_diagnostics,
-            diagnostics::commands::export_logs,
-            
-            // App lock
-            accounts::commands::verify_app_lock,
-            accounts::commands::set_app_lock,
-            accounts::commands::remove_app_lock,
+            commands::list_accounts,
+            commands::get_active_account,
+            commands::create_account,
+            commands::update_account,
+            commands::delete_account,
+            commands::reorder_accounts,
+            commands::set_active_account,
+            commands::navigate,
+            commands::reload,
+            commands::set_zoom,
+            commands::get_zoom,
+            commands::set_view_bounds,
+            commands::set_webviews_hidden,
+            commands::engine_capabilities,
+            commands::engine_diagnostics,
+            commands::get_settings,
+            commands::update_settings,
+            commands::reset_settings,
+            commands::get_system_theme,
+            commands::set_app_lock,
+            commands::remove_app_lock,
+            commands::open_data_folder,
+            commands::reveal_in_folder,
+            commands::is_protocol_handler_registered,
+            commands::register_protocol_handler,
+            commands::window_minimize,
+            commands::window_toggle_maximize,
+            commands::window_close,
+            commands::window_start_dragging,
+            commands::window_start_resize_dragging,
         ])
+        .setup(move |app| {
+            // The CEF engine needs the AppHandle to create per-account webviews,
+            // so it (and everything that owns views) is built here, not before
+            // the Builder. This is the key structural change from the old
+            // Tauri-2 design that built managers up front.
+            let handle = app.handle().clone();
+
+            let settings: Arc<tokio::sync::RwLock<Settings>> =
+                app.state::<Arc<tokio::sync::RwLock<Settings>>>().inner().clone();
+
+            let engine: Arc<dyn Engine> =
+                Arc::new(CefEngine::new(handle.clone())?);
+
+            let account_manager = Arc::new(AccountManager::with_app(
+                settings.clone(),
+                engine.clone(),
+                Some(handle.clone()),
+            )?);
+
+            let app_state = AppState {
+                account_manager: account_manager.clone(),
+                engine: engine.clone(),
+                settings: settings.clone(),
+            };
+            app.manage(app_state);
+
+            tracing::info!(
+                "Engine ready: {:?} (webrtc={}, gum={}, gdm={})",
+                engine.engine_type(),
+                engine.supports_webrtc(),
+                engine.supports_get_user_media(),
+                engine.supports_get_display_media()
+            );
+
+            let icon_bytes = include_bytes!("../icons/icon.png");
+            let icon = tauri::image::Image::from_bytes(icon_bytes).expect("valid window icon");
+
+            let is_system_dark = crate::settings::detect_system_theme() == "dark";
+            let initial_theme = if is_system_dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            };
+
+            // Open the app shell window (loads the embedded frontend).
+            let shell = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("AR WhatsApp Manager")
+            .theme(Some(initial_theme))
+            .icon(icon)?
+            .decorations(false)
+            .resizable(true)
+            .window_classname("ar-whatsapp-manager")
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(360.0, 500.0)
+            .on_console_message(|msg: tauri_runtime_cef::ConsoleMessage| {
+                tracing::debug!(
+                    target: "shell-console",
+                    "[{:?}] {}",
+                    msg.level,
+                    msg.message
+                );
+            })
+            .build()?;
+
+            #[cfg(target_os = "linux")]
+            configure_x11_window_properties("AR WhatsApp Manager", "ar-whatsapp-manager", icon_bytes);
+
+            #[cfg(target_os = "linux")]
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                configure_x11_window_properties("AR WhatsApp Manager", "ar-whatsapp-manager", icon_bytes);
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                configure_x11_window_properties("AR WhatsApp Manager", "ar-whatsapp-manager", icon_bytes);
+            });
+
+            let account_mgr_for_close = account_manager.clone();
+            let app_handle_for_close = app.handle().clone();
+            shell.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
+                    tracing::info!("Main window closing, destroying account views and exiting");
+                    let mgr = account_mgr_for_close.clone();
+                    let handle = app_handle_for_close.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = mgr.destroy_all().await;
+                        handle.exit(0);
+                    });
+                }
+            });
+
+            // Diagnostic: log the shell window's position/size so we can compare
+            // it against the CEF child webviews' absolute X11 coords.
+            if let Some(w) = app.get_window("main") {
+                tracing::info!(
+                    "main window: outer_position={:?} inner_size={:?} scale={:?}",
+                    w.outer_position().ok(),
+                    w.inner_size().ok(),
+                    w.scale_factor()
+                );
+            }
+
+            // Clean up any leftover "Profile error occurred" CEF dialog windows
+            // from a previous run (they are top-level X11 windows parented to root).
+            #[cfg(target_os = "linux")]
+            cleanup_profile_error_windows();
+
+            // Register whatsapp:// and wa:// URL protocol handlers on Windows if missing
+            // or already owned by this app.
+            if let Err(err) = deep_link::ensure_protocol_registered(false) {
+                tracing::warn!("Failed to ensure protocol registration: {}", err);
+            }
+
+            if let Some(url) = initial_deep_link.clone() {
+                account_manager.set_pending_deep_link(url);
+            }
+
+            // Restore previously saved accounts (creates isolated CEF views).
+            account_manager.restore_accounts()?;
+
+            // Listen for subsequent browser/CLI launches via single-instance IPC.
+            deep_link::spawn_instance_listener(handle.clone(), account_manager.clone());
+
+            // Phase 1b verification: prove each account renders as a CHILD
+            // webview of the single shell window (one window, one titlebar),
+            // not as a separate top-level window. Wayland clients cannot
+            // position their own top-level windows, so child webviews are the
+            // only cross-account embedding strategy that works here.
+            //
+            // `restore_accounts` spawns the view creation asynchronously, so we
+            // count on a short delay (after the child webviews have attached)
+            // rather than synchronously here.
+            let verify_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let windows = verify_handle.windows();
+                let webviews = verify_handle.webviews();
+                let main_window = verify_handle.get_window("main");
+                let main_child_webviews: Vec<String> = main_window
+                    .as_ref()
+                    .map(|w| w.webviews().iter().map(|wv| wv.label().to_string()).collect())
+                    .unwrap_or_default();
+                tracing::info!(
+                    "Phase 1b: {} window(s) {:?}, {} global webview(s) {:?}; main window has {} child webview(s) {:?}",
+                    windows.len(),
+                    windows.keys().collect::<Vec<_>>(),
+                    webviews.len(),
+                    webviews.keys().collect::<Vec<_>>(),
+                    main_child_webviews.len(),
+                    main_child_webviews
+                );
+            });
+
+            Ok(())
+        })
         .run(tauri::generate_context!())
-        .expect("Error running Tauri application");
-
-    Ok(())
+        .expect("error while running Tauri application");
 }
 
-fn handle_cli_args(app_state: &AppState) -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
+#[cfg(target_os = "linux")]
+fn cleanup_profile_error_windows() {
+    use std::ffi::CString;
+    use std::os::raw::c_ulong;
     
-    if args.len() > 1 {
-        match args[1].as_str() {
-            "--share" => {
-                let files: Vec<String> = args[2..].iter()
-                    .filter(|a| !a.starts_with("--"))
-                    .cloned()
-                    .collect();
-                let account = args.iter()
-                    .position(|a| a == "--account")
-                    .and_then(|i| args.get(i + 1))
-                    .cloned();
-                
-                if !files.is_empty() {
-                    app_state.share_manager.stage_files(files, account)?;
-                    app_state.dbus_service.activate()?;
+    unsafe {
+        let xlib = match x11_dl::xlib::Xlib::open() {
+            Ok(x) => x,
+            Err(_) => return,
+        };
+        let display = (xlib.XOpenDisplay)(std::ptr::null());
+        if display.is_null() {
+            return;
+        }
+        let root = (xlib.XRootWindow)(display, (xlib.XDefaultScreen)(display));
+
+        // Walk the X11 tree and find windows named "Profile error occurred"
+        // with class "mutter-x11-frames", then destroy them.
+        unsafe fn walk(xlib: &x11_dl::xlib::Xlib, display: *mut xlib::Display, window: c_ulong) {
+            let mut root = 0;
+            let mut parent = 0;
+            let mut children = std::ptr::null_mut();
+            let mut count = 0;
+            if (xlib.XQueryTree)(display, window, &mut root, &mut parent, &mut children, &mut count) == 0 {
+                return;
+            }
+            for i in 0..count as usize {
+                let child = *children.add(i);
+                // Get window name
+                let mut name_ptr = std::ptr::null_mut();
+                if (xlib.XFetchName)(display, child, &mut name_ptr) != 0 && !name_ptr.is_null() {
+                    let name = CString::from_raw(name_ptr).to_string_lossy().to_string();
+                    if name == "Profile error occurred" {
+                        // Get class hint
+                        let mut hint: xlib::XClassHint = std::mem::zeroed();
+                        if (xlib.XGetClassHint)(display, child, &mut hint) != 0 {
+                            let class_name = if !hint.res_class.is_null() {
+                                CString::from_raw(hint.res_class).to_string_lossy().to_string()
+                            } else {
+                                String::new()
+                            };
+                            if class_name == "mutter-x11-frames" {
+                                tracing::info!("Closing leftover CEF profile error dialog: 0x{:X}", child);
+                                (xlib.XDestroyWindow)(display, child);
+                            }
+                        }
+                    }
+                }
+                walk(xlib, display, child);
+            }
+            if !children.is_null() {
+                (xlib.XFree)(children.cast());
+            }
+        }
+
+        walk(&xlib, display, root);
+        (xlib.XFlush)(display);
+        (xlib.XCloseDisplay)(display);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn cleanup_stale_singleton_locks() {
+    let mut check_dirs = Vec::new();
+    if let Some(base) = directories::BaseDirs::new() {
+        check_dirs.push(base.cache_dir().join("io.github.arwhatsappmanager").join("cef"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        check_dirs.push(
+            std::path::PathBuf::from(home)
+                .join(".cache")
+                .join("io.github.arwhatsappmanager")
+                .join("cef"),
+        );
+    }
+
+    for dir in check_dirs {
+        let lock_path = dir.join("SingletonLock");
+        if let Ok(target) = std::fs::read_link(&lock_path) {
+            let target_str = target.to_string_lossy();
+            if let Some(pid_str) = target_str.split('-').last() {
+                if let Ok(pid) = pid_str.parse::<i32>() {
+                    let proc_path = format!("/proc/{}", pid);
+                    if !std::path::Path::new(&proc_path).exists() {
+                        tracing::info!(
+                            "Cleaning up stale CEF lock files for dead PID {} in {:?}",
+                            pid,
+                            dir
+                        );
+                        let _ = std::fs::remove_file(&lock_path);
+                        let _ = std::fs::remove_file(dir.join("SingletonCookie"));
+                        let _ = std::fs::remove_file(dir.join("SingletonSocket"));
+                    }
                 }
             }
-            "--stage-text" => {
-                if args.len() > 2 {
-                    let text = args[2].clone();
-                    let account = args.iter()
-                        .position(|a| a == "--account")
-                        .and_then(|i| args.get(i + 1))
-                        .cloned();
-                    app_state.share_manager.stage_text(text, account)?;
-                    app_state.dbus_service.activate()?;
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cleanup_stale_singleton_locks() {}
+
+#[cfg(target_os = "linux")]
+fn configure_x11_window_properties(window_name: &str, app_id: &str, icon_png_bytes: &[u8]) {
+    use std::ffi::CString;
+    use std::os::raw::c_ulong;
+
+    unsafe {
+        let xlib = match x11_dl::xlib::Xlib::open() {
+            Ok(x) => x,
+            Err(_) => return,
+        };
+        let display = (xlib.XOpenDisplay)(std::ptr::null());
+        if display.is_null() {
+            return;
+        }
+        let root = (xlib.XRootWindow)(display, (xlib.XDefaultScreen)(display));
+
+        // Format of _NET_WM_ICON is [width, height, ARGB... ARGB...] where each item is c_ulong (CARDINAL)
+        let mut icon_data: Vec<c_ulong> = Vec::new();
+        if let Ok(img) = image::load_from_memory(icon_png_bytes) {
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            icon_data.reserve(2 + (w * h) as usize);
+            icon_data.push(w as c_ulong);
+            icon_data.push(h as c_ulong);
+            for pixel in rgba.pixels() {
+                let [r, g, b, a] = pixel.0;
+                let argb = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+                icon_data.push(argb as c_ulong);
+            }
+        }
+
+        unsafe fn walk_and_set(
+            xlib: &x11_dl::xlib::Xlib,
+            display: *mut xlib::Display,
+            window: c_ulong,
+            target_name: &str,
+            app_id: &str,
+            icon_data: &[c_ulong],
+        ) {
+            let mut root = 0;
+            let mut parent = 0;
+            let mut children = std::ptr::null_mut();
+            let mut count = 0;
+            if (xlib.XQueryTree)(display, window, &mut root, &mut parent, &mut children, &mut count) == 0 {
+                return;
+            }
+            for i in 0..count as usize {
+                let child = *children.add(i);
+                let mut name_ptr = std::ptr::null_mut();
+                if (xlib.XFetchName)(display, child, &mut name_ptr) != 0 && !name_ptr.is_null() {
+                    let name = CString::from_raw(name_ptr).to_string_lossy().to_string();
+                    if name == target_name {
+                        let res_name = CString::new(app_id).unwrap();
+                        let res_class = CString::new(app_id).unwrap();
+                        let mut hint = xlib::XClassHint {
+                            res_name: res_name.into_raw(),
+                            res_class: res_class.into_raw(),
+                        };
+                        (xlib.XSetClassHint)(display, child, &mut hint);
+                        let _ = CString::from_raw(hint.res_name);
+                        let _ = CString::from_raw(hint.res_class);
+
+                        if !icon_data.is_empty() {
+                            let icon_atom_name = CString::new("_NET_WM_ICON").unwrap();
+                            let cardinal_atom_name = CString::new("CARDINAL").unwrap();
+                            let icon_atom = (xlib.XInternAtom)(display, icon_atom_name.as_ptr(), 0);
+                            let cardinal_atom = (xlib.XInternAtom)(display, cardinal_atom_name.as_ptr(), 0);
+                            if icon_atom != 0 && cardinal_atom != 0 {
+                                (xlib.XChangeProperty)(
+                                    display,
+                                    child,
+                                    icon_atom,
+                                    cardinal_atom,
+                                    32,
+                                    xlib::PropModeReplace,
+                                    icon_data.as_ptr() as *const u8,
+                                    icon_data.len() as i32,
+                                );
+                            }
+                        }
+                    }
                 }
+                walk_and_set(xlib, display, child, target_name, app_id, icon_data);
             }
-            "--activate" => {
-                app_state.dbus_service.activate()?;
+            if !children.is_null() {
+                (xlib.XFree)(children.cast());
             }
-            "--new-account" => {
-                // TODO: Emit event to frontend to show create account dialog
-            }
-            _ => {}
         }
-    }
-    
-    Ok(())
-}
 
-fn setup_global_shortcuts(app: &tauri::App, app_state: &AppState) -> anyhow::Result<()> {
-    let global_shortcut = app.global_shortcut();
-    
-    // Ctrl+1..9 for account switching
-    for i in 1..=9 {
-        let shortcut = format!("Ctrl+{}", i);
-        let account_manager = app_state.account_manager.clone();
-        global_shortcut.on_shortcut(shortcut.clone(), move || {
-            let _ = account_manager.switch_to_index(i - 1);
-        })?;
+        walk_and_set(&xlib, display, root, window_name, app_id, &icon_data);
+        (xlib.XFlush)(display);
+        (xlib.XCloseDisplay)(display);
     }
-    
-    // Ctrl+Tab / Ctrl+Shift+Tab for next/prev account
-    global_shortcut.on_shortcut("Ctrl+Tab", move || {
-        let _ = app_state.account_manager.switch_next();
-    })?;
-    
-    global_shortcut.on_shortcut("Ctrl+Shift+Tab", move || {
-        let _ = app_state.account_manager.switch_prev();
-    })?;
-    
-    // Ctrl+K for quick switcher
-    global_shortcut.on_shortcut("Ctrl+K", move || {
-        let _ = app_state.account_manager.show_quick_switcher();
-    })?;
-    
-    // Ctrl+=, Ctrl+-, Ctrl+0 for zoom
-    global_shortcut.on_shortcut("Ctrl+=", move || {
-        let _ = app_state.account_manager.zoom_in();
-    })?;
-    
-    global_shortcut.on_shortcut("Ctrl+-", move || {
-        let _ = app_state.account_manager.zoom_out();
-    })?;
-    
-    global_shortcut.on_shortcut("Ctrl+0", move || {
-        let _ = app_state.account_manager.zoom_reset();
-    })?;
-    
-    Ok(())
-}
-
-fn setup_window_handlers(app: &tauri::App, app_state: &AppState) -> anyhow::Result<()> {
-    let window = app.get_webview_window("main").unwrap();
-    let account_manager = app_state.account_manager.clone();
-    let settings = app_state.settings.clone();
-    let notification_manager = app_state.notification_manager.clone();
-    let share_manager = app_state.share_manager.clone();
-    
-    // Handle window close - minimize to background if enabled
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            let settings = settings.blocking_read();
-            if settings.run_in_background_on_close() {
-                api.prevent_close();
-                let _ = window.hide();
-                let _ = notification_manager.show_background_notification();
-            }
-        }
-    });
-    
-    // Handle focus change for app lock blur
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Focused(focused) = event {
-            let settings = settings.blocking_read();
-            if !focused && settings.blur_on_unfocus() {
-                let _ = account_manager.blur_all_accounts();
-            }
-        }
-    });
-    
-    Ok(())
 }

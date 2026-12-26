@@ -1,18 +1,13 @@
 //! Settings management
 
-use std::sync::Arc;
 use std::path::PathBuf;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use config::{Config, File, FileFormat, Environment};
-use figment::{Figment, providers::{Toml, Env, Format}};
 use directories::ProjectDirs;
-use tracing::{info, debug};
-use argon2::{Argon2, PasswordHash, PasswordVerifier, password_hash::{SaltString, rand_core::OsRng}};
-use zeroize::Zeroize;
-use secrecy::{SecretString, ExposeSecret};
+use tracing::info;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     // Engine
     pub engine: EngineSettings,
@@ -44,12 +39,14 @@ pub struct Settings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct EngineSettings {
     pub engine_type: crate::engine::EngineType,
     pub hardware_acceleration: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct AppearanceSettings {
     pub theme: ThemeMode,
     pub accent_color: Option<String>,
@@ -63,19 +60,27 @@ pub struct AppearanceSettings {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
+    #[serde(alias = "System", alias = "system")]
     System,
+    #[serde(alias = "Light", alias = "light")]
     Light,
+    #[serde(alias = "Dark", alias = "dark")]
     Dark,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SidebarDensity {
+    #[serde(alias = "Compact", alias = "compact")]
     Compact,
+    #[serde(alias = "Comfortable", alias = "comfortable")]
     Comfortable,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct ContentSettings {
     pub default_zoom: f64,
     pub font_size_scaling: f64,
@@ -83,6 +88,7 @@ pub struct ContentSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct NotificationSettings {
     pub enabled: bool,
     pub show_preview: bool,
@@ -93,6 +99,7 @@ pub struct NotificationSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct DndSchedule {
     pub enabled: bool,
     pub start_time: String, // HH:MM
@@ -101,16 +108,20 @@ pub struct DndSchedule {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct PrivacySettings {
     pub app_lock_enabled: bool,
+    /// App-lock PIN hash. Stored as a plain string here; the argon2 hashing and
+    /// `secrecy` wrapper are reintroduced with the app-lock command surface.
     #[serde(skip)]
-    pub app_lock_hash: Option<SecretString>,
+    pub app_lock_hash: Option<String>,
     pub auto_lock_timeout_minutes: u32,
     pub blur_on_unfocus: bool,
     pub hide_previews_when_locked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct BehaviorSettings {
     pub start_on_login: bool,
     pub run_in_background_on_close: bool,
@@ -121,13 +132,18 @@ pub struct BehaviorSettings {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum LinkTarget {
+    #[serde(alias = "SystemBrowser", alias = "systemBrowser", alias = "system_browser")]
     SystemBrowser,
+    #[serde(alias = "CurrentAccount", alias = "currentAccount", alias = "current_account")]
     CurrentAccount,
+    #[serde(alias = "NewTab", alias = "newTab", alias = "new_tab")]
     NewTab,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct PerformanceSettings {
     pub warmup_policy: WarmupPolicy,
     pub idle_hibernation_timeout_minutes: u32,
@@ -135,9 +151,13 @@ pub struct PerformanceSettings {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum WarmupPolicy {
+    #[serde(alias = "None", alias = "none")]
     None,
+    #[serde(alias = "LastActiveOnly", alias = "lastActiveOnly", alias = "last_active_only")]
     LastActiveOnly,
+    #[serde(alias = "AllAccounts", alias = "allAccounts", alias = "all_accounts")]
     AllAccounts,
 }
 
@@ -160,7 +180,7 @@ impl Default for Settings {
 impl Default for EngineSettings {
     fn default() -> Self {
         Self {
-            engine_type: crate::engine::EngineType::Wry,
+            engine_type: crate::engine::EngineType::Cef,
             hardware_acceleration: true,
         }
     }
@@ -205,6 +225,17 @@ impl Default for NotificationSettings {
     }
 }
 
+impl Default for DndSchedule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            start_time: "22:00".to_string(),
+            end_time: "08:00".to_string(),
+            days: vec![1, 2, 3, 4, 5, 6, 7],
+        }
+    }
+}
+
 impl Default for PrivacySettings {
     fn default() -> Self {
         Self {
@@ -244,23 +275,26 @@ impl Settings {
     pub fn load() -> Result<Self> {
         let project_dirs = ProjectDirs::from("io.github", "arwhatsappmanager", "ARWhatsappManager")
             .ok_or_else(|| anyhow::anyhow!("Could not determine config directory"))?;
-        
+
         let data_dir = PathBuf::from(project_dirs.data_local_dir());
         let config_dir = PathBuf::from(project_dirs.config_dir());
         std::fs::create_dir_all(&config_dir)?;
         std::fs::create_dir_all(&data_dir)?;
-        
+
         let config_path = config_dir.join("settings.toml");
-        
-        let mut settings: Settings = Figment::new()
-            .merge(Toml::file(&config_path))
-            .merge(Env::prefixed("ARWM_").global())
-            .extract()?;
-        
+
+        // Load from TOML if present, otherwise fall back to defaults.
+        let mut settings: Settings = if config_path.exists() {
+            let text = std::fs::read_to_string(&config_path)?;
+            toml::from_str(&text)?
+        } else {
+            Settings::default()
+        };
+
         settings.data_dir = data_dir;
         settings.config_path = config_path;
-        
-        info!("Settings loaded from: {:?}", config_path);
+
+        info!("Settings loaded from: {:?}", settings.config_path);
         Ok(settings)
     }
     
@@ -286,38 +320,83 @@ impl Settings {
     pub fn blur_on_unfocus(&self) -> bool {
         self.privacy.blur_on_unfocus
     }
-    
-    // App lock methods
-    pub fn verify_app_lock(&self, pin: &str) -> Result<bool> {
-        if let Some(hash) = &self.privacy.app_lock_hash {
-            let parsed_hash = PasswordHash::new(hash.expose_secret())?;
-            let argon2 = Argon2::default();
-            Ok(argon2.verify_password(pin.as_bytes(), &parsed_hash).is_ok())
-        } else {
-            Ok(false)
-        }
-    }
-    
-    pub fn set_app_lock(&mut self, pin: &str) -> Result<()> {
-        let salt = SaltString::generate(&mut OsRng);
-        let argon2 = Argon2::default();
-        let hash = argon2.hash_password(pin.as_bytes(), &salt)?.to_string();
-        self.privacy.app_lock_hash = Some(SecretString::new(hash.into()));
-        self.privacy.app_lock_enabled = true;
-        self.save()?;
-        Ok(())
-    }
-    
-    pub fn remove_app_lock(&mut self) -> Result<()> {
-        self.privacy.app_lock_hash = None;
-        self.privacy.app_lock_enabled = false;
-        self.save()?;
-        Ok(())
-    }
-    
+
     pub fn is_app_lock_enabled(&self) -> bool {
         self.privacy.app_lock_enabled
     }
+
+    /// Resolve the active downloads directory from settings, falling back to the
+    /// OS Downloads folder.
+    pub fn downloads_dir(&self) -> PathBuf {
+        if let Some(custom) = &self.behavior.downloads_folder {
+            if !custom.as_os_str().is_empty() {
+                return custom.clone();
+            }
+        }
+        default_downloads_dir()
+    }
+}
+
+/// Return the OS Downloads directory, falling back to `~/Downloads` or temp dir.
+pub fn default_downloads_dir() -> PathBuf {
+    if let Some(user_dirs) = directories::UserDirs::new() {
+        if let Some(dl) = user_dirs.download_dir() {
+            return dl.to_path_buf();
+        }
+        return user_dirs.home_dir().join("Downloads");
+    }
+    std::env::temp_dir()
+}
+
+/// Detect system dark / light mode preference
+pub fn detect_system_theme() -> &'static str {
+    #[cfg(target_os = "linux")]
+    {
+        // 1. Check org.gnome.desktop.interface color-scheme
+        if let Ok(output) = std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+            .output()
+        {
+            let s = String::from_utf8_lossy(&output.stdout).to_lowercase();
+            if s.contains("dark") {
+                return "dark";
+            }
+            if s.contains("light") || s.contains("default") {
+                return "light";
+            }
+        }
+        // 2. Check org.gnome.desktop.interface gtk-theme
+        if let Ok(output) = std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
+            .output()
+        {
+            let s = String::from_utf8_lossy(&output.stdout).to_lowercase();
+            if s.contains("dark") {
+                return "dark";
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if let Ok(output) = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "/v",
+                "AppsUseLightTheme",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let s = String::from_utf8_lossy(&output.stdout).to_lowercase();
+            if s.contains("0x0") {
+                return "dark";
+            }
+        }
+    }
+    "light"
 }
 
 #[cfg(test)]
@@ -328,7 +407,7 @@ mod tests {
     #[test]
     fn test_settings_defaults() {
         let settings = Settings::default();
-        assert_eq!(settings.engine.engine_type, crate::engine::EngineType::Wry);
+        assert_eq!(settings.engine.engine_type, crate::engine::EngineType::Cef);
         assert_eq!(settings.appearance.theme, ThemeMode::System);
         assert_eq!(settings.content.default_zoom, 1.0);
     }

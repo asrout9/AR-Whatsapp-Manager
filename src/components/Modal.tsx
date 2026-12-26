@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { invoke } from '@tauri-apps/api/core';
 
 interface ModalProps {
   isOpen: boolean;
@@ -9,10 +10,32 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
 }
 
+let activeModalCount = 0;
+
 export function Modal({ isOpen, onClose, children, title, size = 'md' }: ModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+
+    activeModalCount++;
+    if (activeModalCount === 1) {
+      invoke('set_webviews_hidden', { hidden: true }).catch((err) =>
+        console.error('Failed to hide webview for modal:', err)
+      );
+    }
+
+    return () => {
+      activeModalCount = Math.max(0, activeModalCount - 1);
+      if (activeModalCount === 0) {
+        invoke('set_webviews_hidden', { hidden: false }).catch((err) =>
+          console.error('Failed to restore webview after modal:', err)
+        );
+      }
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const sizeStyles: Record<ModalProps['size'], React.CSSProperties> = {
+  const sizeStyles: Record<NonNullable<ModalProps['size']>, React.CSSProperties> = {
     sm: { maxWidth: '400px' },
     md: { maxWidth: '560px' },
     lg: { maxWidth: '720px' },

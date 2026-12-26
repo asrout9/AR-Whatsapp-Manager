@@ -4,6 +4,9 @@ src-tauri/target/
 
 # Build outputs
 dist/
+dist_test/
+dist-rpm/
+dist-windows/
 build/
 *.app
 *.dmg

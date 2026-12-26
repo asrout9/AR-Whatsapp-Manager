@@ -1,14 +1,19 @@
-//! Engine abstraction trait for account webviews
+//! Engine abstraction for account webviews.
+//!
+//! An `Engine` creates isolated `AccountView`s, one per WhatsApp account. On this
+//! build the only engine is CEF (Chromium); the WebKitGTK engine is documented in
+//! `docs/PHASE0_VERDICT.md` as unusable because WebRTC is compiled out of the
+//! system WebKitGTK.
 
 use std::fmt::Debug;
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use anyhow::Result;
 
-pub mod wry_gtk;
 pub mod cef;
 
-/// Type of web engine
+/// Type of web engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EngineType {
     Wry,
@@ -17,11 +22,12 @@ pub enum EngineType {
 
 impl Default for EngineType {
     fn default() -> Self {
-        Self::Wry
+        // CEF is the only engine that ships: see docs/PHASE0_VERDICT.md.
+        Self::Cef
     }
 }
 
-/// Bounds for webview positioning
+/// Bounds for webview positioning, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bounds {
     pub x: i32,
@@ -30,7 +36,7 @@ pub struct Bounds {
     pub height: u32,
 }
 
-/// Permission type requested by web content
+/// Permission type requested by web content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PermissionType {
     Microphone,
@@ -43,42 +49,7 @@ pub enum PermissionType {
     Other,
 }
 
-/// Permission request from webview
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PermissionRequest {
-    pub origin: String,
-    pub permission: PermissionType,
-    pub callback_id: u64,
-}
-
-/// File chooser request from webview
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FileChooserRequest {
-    pub mode: FileChooserMode,
-    pub accept_types: Vec<String>,
-    pub callback_id: u64,
-}
-
-/// File chooser mode
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FileChooserMode {
-    Open,
-    OpenMultiple,
-    Save,
-    UploadFolder,
-}
-
-/// Notification from webview
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WebNotification {
-    pub title: String,
-    pub body: String,
-    pub icon: Option<String>,
-    pub tag: Option<String>,
-    pub require_interaction: bool,
-}
-
-/// Account view state
+/// Account view state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ViewState {
     Cold,
@@ -87,107 +58,89 @@ pub enum ViewState {
     Hibernated,
 }
 
-/// Events emitted by account views
+/// Events emitted by account views.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AccountViewEvent {
     TitleChanged(String),
-    PermissionRequested(PermissionRequest),
-    FileChooserRequested(FileChooserRequest),
-    NotificationRequested(WebNotification),
-    Crash,
+    ConsoleMessage(String),
     LoadStarted,
     LoadFinished(bool),
-    FaviconChanged(String),
-    ConsoleMessage(String),
+    Crash,
+    DownloadStarted {
+        file_name: String,
+        destination: String,
+    },
+    DownloadFinished {
+        file_name: String,
+        path: Option<String>,
+        success: bool,
+    },
 }
 
-/// Callback for account view events
-pub type EventCallback = Box<dyn Fn(AccountViewEvent) + Send + Sync>;
+/// Callback for account view events.
+///
+/// An `Arc` so the same callback can be shared with the `'static` CEF builder
+/// closures (console-message sink) and the title-poll task, all of which must be
+/// `Send + Sync + 'static`.
+pub type EventCallback = Arc<dyn Fn(AccountViewEvent) + Send + Sync>;
 
-/// Trait for account webview engines
+/// Trait for account webview engines.
+///
+/// Implementations own the native browser for a single account. All methods take
+/// `&mut self` because the native handles they drive are not `Sync`; the owning
+/// `AccountManager` serialises access through a `RwLock`. The trait object is
+/// `Send + Sync` so it can be stored in the shared `AccountManager` map and
+/// moved across `tokio::spawn` tasks.
 #[async_trait]
 pub trait AccountView: Send + Sync + Debug {
-    /// Create a new account view with isolated profile
-    async fn create(&mut self, account_id: &str, profile_dir: &str) -> Result<()>;
-    
-    /// Show the view
-    async fn show(&mut self) -> Result<()>;
-    
-    /// Hide the view
-    async fn hide(&mut self) -> Result<()>;
-    
-    /// Set bounds (position and size)
-    async fn set_bounds(&mut self, bounds: Bounds) -> Result<()>;
-    
-    /// Set zoom level (0.5 to 3.0)
-    async fn set_zoom(&mut self, zoom: f64) -> Result<()>;
-    
-    /// Get current zoom level
-    async fn get_zoom(&mut self) -> Result<f64>;
-    
-    /// Navigate to URL
-    async fn navigate(&mut self, url: &str) -> Result<()>;
-    
-    /// Reload current page
-    async fn reload(&mut self) -> Result<()>;
-    
-    /// Evaluate initialization script (runs before page load)
-    async fn eval_init_script(&mut self, script: &str) -> Result<()>;
-    
-    /// Set event callback
+    /// Create the native view, loading `url` into an isolated profile.
+    async fn create(&mut self, account_id: &str, profile_dir: &str) -> anyhow::Result<()>;
+
+    async fn show(&mut self) -> anyhow::Result<()>;
+    async fn hide(&mut self) -> anyhow::Result<()>;
+
+    /// Set bounds (position and size) in logical pixels.
+    async fn set_bounds(&mut self, bounds: Bounds) -> anyhow::Result<()>;
+
+    async fn set_zoom(&mut self, zoom: f64) -> anyhow::Result<()>;
+    async fn get_zoom(&mut self) -> anyhow::Result<f64>;
+
+    async fn navigate(&mut self, url: &str) -> anyhow::Result<()>;
+    async fn reload(&mut self) -> anyhow::Result<()>;
+
+    /// Evaluate JavaScript, returning the JSON-stringified result if available.
+    async fn eval_js(&mut self, js: &str) -> anyhow::Result<Option<String>>;
+
+    /// Inject CSS into the page.
+    async fn inject_css(&mut self, css: &str) -> anyhow::Result<()>;
+
     fn set_event_callback(&mut self, callback: EventCallback);
-    
-    /// Get current view state
     fn state(&self) -> ViewState;
-    
-    /// Destroy the view and cleanup resources
-    async fn destroy(&mut self) -> Result<()>;
-    
-    /// Snapshot the view to an image (for overlay technique)
-    async fn snapshot(&mut self) -> Result<Vec<u8>>;
-    
-    /// Respond to permission request
-    async fn respond_permission(&mut self, callback_id: u64, allowed: bool) -> Result<()>;
-    
-    /// Respond to file chooser request
-    async fn respond_file_chooser(&mut self, callback_id: u64, files: Vec<String>) -> Result<()>;
-    
-    /// Inject CSS into the view
-    async fn inject_css(&mut self, css: &str) -> Result<()>;
-    
-    /// Execute JavaScript in the view
-    async fn eval_js(&mut self, js: &str) -> Result<Option<String>>;
-    
-    /// Get the native widget handle (for GTK stacking)
-    fn native_handle(&self) -> Option<*mut std::ffi::c_void>;
+
+    async fn destroy(&mut self) -> anyhow::Result<()>;
 }
 
-/// Engine factory trait
+/// Engine factory trait.
 #[async_trait]
 pub trait Engine: Send + Sync + Debug {
-    /// Create a new account view
-    async fn create_account_view(&self, account_id: &str, profile_dir: &str) -> Result<Box<dyn AccountView>>;
-    
-    /// Get engine type
+    /// Create a new account view bound to an isolated profile directory.
+    async fn create_account_view(
+        &self,
+        account_id: &str,
+        profile_dir: &str,
+    ) -> anyhow::Result<Box<dyn AccountView>>;
+
     fn engine_type(&self) -> EngineType;
-    
-    /// Get engine version string
     fn version(&self) -> String;
-    
-    /// Check if WebRTC is supported
+
     fn supports_webrtc(&self) -> bool;
-    
-    /// Check if getUserMedia is supported
     fn supports_get_user_media(&self) -> bool;
-    
-    /// Check if getDisplayMedia is supported
     fn supports_get_display_media(&self) -> bool;
-    
-    /// Run engine-specific diagnostics
-    async fn run_diagnostics(&self) -> Result<serde_json::Value>;
+
+    async fn run_diagnostics(&self) -> anyhow::Result<serde_json::Value>;
 }
 
-/// Engine capabilities
+/// Engine capabilities snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineCapabilities {
     pub engine_type: EngineType,
@@ -207,8 +160,8 @@ impl EngineCapabilities {
             webrtc: engine.supports_webrtc(),
             get_user_media: engine.supports_get_user_media(),
             get_display_media: engine.supports_get_display_media(),
-            hardware_acceleration: true, // TODO: detect
-            multi_process: true, // TODO: detect
+            hardware_acceleration: true,
+            multi_process: true,
         }
     }
 }

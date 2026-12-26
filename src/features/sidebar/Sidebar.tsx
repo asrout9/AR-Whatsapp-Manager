@@ -1,8 +1,8 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { useStore } from '../../store';
-import { invoke } from '@tauri-apps/api/core';
 import { AccountItem } from './AccountItem';
 import { useTranslation } from 'react-i18next';
+import { useStore } from '../../store';
+import { AppIcon } from '../../components/AppIcon';
 
 export function Sidebar({
   width,
@@ -20,7 +20,7 @@ export function Sidebar({
   onReorder: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const [showCreateAccount, setShowCreateAccount] = useState(false);
+  const setShowCreateAccount = useStore((s) => s.setShowCreateAccount);
   const [draggingAccountId, setDraggingAccountId] = useState<string | null>(null);
   const [dragOverAccountId, setDragOverAccountId] = useState<string | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -175,17 +175,15 @@ export function Sidebar({
             textAlign: 'center',
             color: 'var(--adwaita-text-tertiary)',
           }}>
-            {!isCollapsed && (
+            {!isCollapsed ? (
               <>
-                <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ marginBottom: 'var(--adwaita-space-3)', opacity: 0.5 }}>
-                  <circle cx="24" cy="24" r="21" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 3" />
-                  <path d="M12 27c0-9.939 8.061-18 18-18h12c6.627 0 12 5.373 12 12v6H12v-6z" fill="currentColor" />
-                  <path d="M30 21c0-6.627 5.373-12 12-12h6v18H36c-6.627 0-12-5.373-12-12z" fill="currentColor" />
-                </svg>
+                <AppIcon size={48} grayscale style={{ display: 'inline-block', marginBottom: 'var(--adwaita-space-3)', opacity: 0.4 }} />
                 <p style={{ fontSize: 'var(--adwaita-font-size-sm)', margin: 0 }}>
                   {t('sidebar.noAccounts')}
                 </p>
               </>
+            ) : (
+              <AppIcon size={28} grayscale style={{ display: 'inline-block', opacity: 0.4 }} />
             )}
           </div>
         ) : (
@@ -224,14 +222,6 @@ export function Sidebar({
           cursor: 'col-resize',
           backgroundColor: 'transparent',
           zIndex: 10,
-          '&:hover': {
-            backgroundColor: 'var(--adwaita-accent-bg)',
-            opacity: 0.1,
-          },
-          '&:active': {
-            backgroundColor: 'var(--adwaita-accent-bg)',
-            opacity: 0.2,
-          },
         }}
         aria-label="Resize sidebar"
         role="separator"

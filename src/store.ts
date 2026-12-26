@@ -39,6 +39,26 @@ export interface SharedFile {
   thumbnail?: string;
 }
 
+export interface Settings {
+  appearance: { theme: 'System' | 'Light' | 'Dark'; [key: string]: unknown };
+  content: { [key: string]: unknown };
+  notifications: { [key: string]: unknown };
+  privacy: { [key: string]: unknown };
+  behavior: { [key: string]: unknown };
+  performance: { [key: string]: unknown };
+  advanced: { [key: string]: unknown };
+}
+
+const defaultSettings: Settings = {
+  appearance: { theme: 'System' },
+  content: {},
+  notifications: {},
+  privacy: {},
+  behavior: {},
+  performance: {},
+  advanced: {},
+};
+
 interface StoreState {
   // Accounts
   accounts: Account[];
@@ -81,6 +101,10 @@ interface StoreState {
   toasts: Toast[];
   addToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: string) => void;
+
+  // Settings
+  settings: Settings;
+  setSettings: (settings: Settings) => void;
 }
 
 const parseUnreadFromTitle = (title: string): number => {
@@ -101,7 +125,7 @@ const detectSessionState = (title: string): Account['sessionState'] => {
 
 export const useStore = create<StoreState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       // Accounts
       accounts: [],
       activeAccountId: null,
@@ -168,6 +192,10 @@ export const useStore = create<StoreState>()(
           ],
         })),
       removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
+
+      // Settings
+      settings: defaultSettings,
+      setSettings: (settings) => set({ settings }),
     }),
     {
       name: 'ar-whatsapp-manager-store',

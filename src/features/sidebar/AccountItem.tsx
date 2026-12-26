@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
+import { Modal } from '../../components/Modal';
 
 interface AccountItemProps {
   account: any;
@@ -31,6 +32,7 @@ export function AccountItem({
 }: AccountItemProps) {
   const { t } = useTranslation();
   const [showMenu, setShowMenu] = React.useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -101,9 +103,7 @@ export function AccountItem({
         // TODO: Implement hibernation
         break;
       case 'delete':
-        if (window.confirm(t('account.deleteConfirm'))) {
-          await invoke('delete_account', { accountId: account.id });
-        }
+        setShowDeleteConfirm(true);
         break;
     }
   };
@@ -302,7 +302,7 @@ export function AccountItem({
       </div>
 
       {/* Hover effects for drag handle and menu button */}
-      <style jsx>{`
+      <style>{`
         li:hover .drag-handle,
         li:hover .btn-icon {
           opacity: 1 !important;
@@ -446,6 +446,35 @@ export function AccountItem({
           </div>
         </div>
       )}
+
+      <Modal isOpen={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)}>
+        <div style={{ maxWidth: '420px', padding: 'var(--adwaita-space-4)' }}>
+          <h2 style={{ fontSize: 'var(--adwaita-font-size-xl)', fontWeight: 'var(--adwaita-font-weight-bold)', marginBottom: 'var(--adwaita-space-2)' }}>
+            {t('account.deleteAccount', 'Delete Account')}
+          </h2>
+          <p style={{ color: 'var(--adwaita-text-secondary)', marginBottom: 'var(--adwaita-space-4)', lineHeight: 1.5 }}>
+            {t('account.deleteConfirm', 'Are you sure you want to delete this account? This will remove all local data for this account.')}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--adwaita-space-2)' }}>
+            <button className="btn btn-secondary" onClick={() => setShowDeleteConfirm(false)}>
+              {t('dialogs.cancel', 'Cancel')}
+            </button>
+            <button
+              className="btn btn-destructive"
+              onClick={async () => {
+                setShowDeleteConfirm(false);
+                try {
+                  await invoke('delete_account', { accountId: account.id });
+                } catch (err) {
+                  console.error('Failed to delete account:', err);
+                }
+              }}
+            >
+              {t('dialogs.delete', 'Delete')}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </li>
   );
 }

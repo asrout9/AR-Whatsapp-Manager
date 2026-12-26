@@ -1,4 +1,3 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { SharedFile } from '../../store';
 
@@ -96,7 +95,7 @@ export function SharePicker({ files, accounts, onSelect, onClose }: SharePickerP
                   </div>
                 </div>
                 {file.thumbnail && (
-                  <img src={`data:image/png;base64,${btoa(String.fromCharCode(...file.thumbnail))}`} alt="" style={{ width: '32px', height: '32px', borderRadius: 'var(--adwaita-radius-sm)', objectFit: 'cover' }} />
+                  <img src={`data:image/png;base64,${file.thumbnail}`} alt="" style={{ width: '32px', height: '32px', borderRadius: 'var(--adwaita-radius-sm)', objectFit: 'cover' }} />
                 )}
               </li>
             ))}

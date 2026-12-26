@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
+import { AppIcon } from '../../components/AppIcon';
 
 interface QuickSwitcherProps {
   accounts: any[];
@@ -106,10 +106,7 @@ export function QuickSwitcher({ accounts, activeAccountId, onSelect, onClose }: 
           textAlign: 'center',
           color: 'var(--adwaita-text-tertiary)',
         }}>
-          <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ marginBottom: 'var(--adwaita-space-3)', opacity: 0.5 }}>
-            <circle cx="24" cy="24" r="21" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 3" />
-            <path d="M16 16l16 16M32 16l-16 16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          <AppIcon size={48} grayscale style={{ display: 'inline-block', marginBottom: 'var(--adwaita-space-3)', opacity: 0.4 }} />
           <p>{query ? 'No accounts match your search' : 'No accounts available'}</p>
         </div>
       ) : (

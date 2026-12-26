@@ -1,6 +1,8 @@
 import React from 'react';
-import { useStore } from '../store';
 import { invoke } from '@tauri-apps/api/core';
+import { AppIcon } from './AppIcon';
+
+type DragStyle = React.CSSProperties & { '-webkit-app-region'?: 'drag' | 'no-drag' };
 
 export function HeaderBar({
   activeAccount,
@@ -15,28 +17,36 @@ export function HeaderBar({
   onShortcutsClick: () => void;
   onNewAccountClick: () => void;
 }) {
-  const { theme, setTheme, sidebarWidth, setSidebarWidth } = useStore();
-
-  const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
-    setTheme(newTheme);
-    invoke('update_settings', { request: { appearance: { theme: newTheme } } });
-  };
-
   return (
-    <header className="header-bar" style={{
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      height: '48px',
-      padding: '0 var(--adwaita-space-4)',
-      backgroundColor: 'var(--adwaita-headerbar-bg)',
-      borderBottom: '1px solid var(--adwaita-headerbar-border)',
-      boxShadow: 'var(--adwaita-headerbar-shadow)',
-      position: 'relative',
-      zIndex: 'var(--adwaita-z-dropdown)',
-      userSelect: 'none',
-      '-webkit-app-region': 'drag',
-    }}>
+    <header
+      className="header-bar"
+      onMouseDown={(e) => {
+        const target = e.target as HTMLElement;
+        if (e.buttons === 1 && !target.closest('button, input, [role="button"], .zoom-control')) {
+          invoke('window_start_dragging').catch(console.error);
+        }
+      }}
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement;
+        if (!target.closest('button, input, [role="button"], .zoom-control')) {
+          invoke('window_toggle_maximize').catch(console.error);
+        }
+      }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        height: '48px',
+        padding: '0 var(--adwaita-space-4)',
+        backgroundColor: 'var(--adwaita-headerbar-bg)',
+        borderBottom: '1px solid var(--adwaita-headerbar-border)',
+        boxShadow: 'var(--adwaita-headerbar-shadow)',
+        position: 'relative',
+        zIndex: 'var(--adwaita-z-dropdown)',
+        userSelect: 'none',
+        '-webkit-app-region': 'drag',
+      } as DragStyle}
+    >
       {/* Left side - App title and account indicator */}
       <div className="header-left" style={{
         display: 'flex',
@@ -52,11 +62,7 @@ export function HeaderBar({
           fontSize: 'var(--adwaita-font-size-lg)',
           color: 'var(--adwaita-text)',
         }}>
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-            <circle cx="14" cy="14" r="12" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 2" />
-            <path d="M7 16c0-7.732 6.268-14 14-14h8c4.418 0 8 3.582 8 8v4H7v-4z" fill="currentColor" />
-            <path d="M17 12c0-4.418 3.582-8 8-8h4v20H21c-4.418 0-8-3.582-8-8z" fill="currentColor" />
-          </svg>
+          <AppIcon size={26} />
           <span>AR WhatsApp Manager</span>
         </div>
 
@@ -106,7 +112,7 @@ export function HeaderBar({
           left: '50%',
           transform: 'translateX(-50%)',
           '-webkit-app-region': 'no-drag',
-        }}>
+        } as DragStyle}>
           <ZoomControl accountId={activeAccount.id} />
         </div>
       )}
@@ -117,56 +123,100 @@ export function HeaderBar({
         alignItems: 'center',
         gap: 'var(--adwaita-space-1)',
         '-webkit-app-region': 'no-drag',
-      }}>
+      } as DragStyle}>
         <button
-          className="btn btn-icon btn-icon-sm btn-flat"
+          className="btn btn-icon btn-icon-md btn-flat"
           onClick={onNewAccountClick}
           aria-label="Add Account"
-          style={{ '-webkit-app-region': 'no-drag' }}
+          title="Add Account"
+          style={{
+            '-webkit-app-region': 'no-drag',
+            width: '36px',
+            height: '36px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 0,
+          } as DragStyle}
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="10" cy="10" r="9" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M10 5v10M5 10h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="16" />
+            <line x1="8" y1="12" x2="16" y2="12" />
           </svg>
         </button>
 
         <div className="divider-vertical" style={{ height: '24px', margin: '0 var(--adwaita-space-1)' }} />
 
         <button
-          className="btn btn-icon btn-icon-sm btn-flat"
+          className="btn btn-icon btn-icon-md btn-flat"
           onClick={onShortcutsClick}
           aria-label="Keyboard Shortcuts"
-          style={{ '-webkit-app-region': 'no-drag' }}
+          title="Keyboard Shortcuts"
+          style={{
+            '-webkit-app-region': 'no-drag',
+            width: '36px',
+            height: '36px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 0,
+          } as DragStyle}
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="2" y="3" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M5 9h10M5 13h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="14" cy="15" r="1.5" fill="currentColor" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <line x1="6" y1="8" x2="6.01" y2="8" />
+            <line x1="10" y1="8" x2="10.01" y2="8" />
+            <line x1="14" y1="8" x2="14.01" y2="8" />
+            <line x1="18" y1="8" x2="18.01" y2="8" />
+            <line x1="6" y1="12" x2="6.01" y2="12" />
+            <line x1="10" y1="12" x2="10.01" y2="12" />
+            <line x1="14" y1="12" x2="14.01" y2="12" />
+            <line x1="18" y1="12" x2="18.01" y2="12" />
+            <line x1="8" y1="16" x2="16" y2="16" />
           </svg>
         </button>
 
         <button
-          className="btn btn-icon btn-icon-sm btn-flat"
+          className="btn btn-icon btn-icon-md btn-flat"
           onClick={onSettingsClick}
           aria-label="Settings"
-          style={{ '-webkit-app-region': 'no-drag' }}
+          title="Settings"
+          style={{
+            '-webkit-app-region': 'no-drag',
+            width: '36px',
+            height: '36px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 0,
+          } as DragStyle}
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="10" cy="10" r="6" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M10 4v4M10 12v4M4 10h4M12 10h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M6 6l3 3M14 6l-3 3M6 14l3-3M14 14l-3-3" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
 
         <button
-          className="btn btn-icon btn-icon-sm btn-flat"
+          className="btn btn-icon btn-icon-md btn-flat"
           onClick={onAboutClick}
           aria-label="About"
-          style={{ '-webkit-app-region': 'no-drag' }}
+          title="About"
+          style={{
+            '-webkit-app-region': 'no-drag',
+            width: '36px',
+            height: '36px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 0,
+          } as DragStyle}
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="10" cy="10" r="9" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M10 6h.01M10 10v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
           </svg>
         </button>
 
@@ -178,18 +228,30 @@ export function HeaderBar({
           paddingLeft: 'var(--adwaita-space-2)',
           borderLeft: '1px solid var(--adwaita-border)',
           '-webkit-app-region': 'no-drag',
-        }}>
-          <button className="btn btn-icon btn-icon-sm btn-flat window-minimize" aria-label="Minimize">
+        } as DragStyle}>
+          <button
+            className="btn btn-icon btn-icon-sm btn-flat window-minimize"
+            aria-label="Minimize"
+            onClick={() => invoke('window_minimize')}
+          >
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M5 10h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
-          <button className="btn btn-icon btn-icon-sm btn-flat window-maximize" aria-label="Maximize">
+          <button
+            className="btn btn-icon btn-icon-sm btn-flat window-maximize"
+            aria-label="Maximize"
+            onClick={() => invoke('window_toggle_maximize')}
+          >
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
               <rect x="4" y="4" width="12" height="12" rx="1" stroke="currentColor" strokeWidth="1.5" />
             </svg>
           </button>
-          <button className="btn btn-icon btn-icon-sm btn-flat window-close" aria-label="Close">
+          <button
+            className="btn btn-icon btn-icon-sm btn-flat window-close"
+            aria-label="Close"
+            onClick={() => invoke('window_close')}
+          >
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
@@ -201,7 +263,6 @@ export function HeaderBar({
 }
 
 function ZoomControl({ accountId }: { accountId: string }) {
-  const { invoke } = require('@tauri-apps/api/core');
   const [zoom, setZoom] = React.useState(100);
 
   React.useEffect(() => {

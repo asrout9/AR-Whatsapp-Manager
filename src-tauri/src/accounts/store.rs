@@ -4,12 +4,16 @@ use std::sync::Arc;
 use std::path::PathBuf;
 use anyhow::Result;
 use rusqlite::{Connection, params, OptionalExtension};
-use tracing::{info, debug, error};
+use tracing::debug;
 use crate::accounts::Account;
 use crate::settings::Settings;
 
 pub struct AccountStore {
-    conn: Arc<tokio::sync::Mutex<Connection>>,
+    // `std::sync::Mutex` (not `tokio::sync::Mutex`): every accessor is a short,
+    // synchronous SQLite call with no `.await` while the lock is held, and these
+    // methods are invoked from async tasks (warm-up, event callbacks). A tokio
+    // mutex would panic on `blocking_lock()` inside a runtime worker thread.
+    conn: Arc<std::sync::Mutex<Connection>>,
     data_dir: PathBuf,
 }
 
@@ -24,8 +28,11 @@ impl AccountStore {
         let db_path = data_dir.join("accounts.db");
         let conn = Connection::open(&db_path)?;
         
-        // Enable WAL mode for better concurrency
-        conn.execute("PRAGMA journal_mode = WAL", [])?;
+        // Enable WAL mode for better concurrency. `PRAGMA journal_mode = WAL`
+        // returns the resulting mode as a row, so it must be run with
+        // `query_row` rather than `execute`.
+        let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        debug!("SQLite journal_mode = {}", mode);
         conn.execute("PRAGMA foreign_keys = ON", [])?;
         
         // Create tables
@@ -73,7 +80,7 @@ impl AccountStore {
         )?;
         
         let store = Self {
-            conn: Arc::new(tokio::sync::Mutex::new(conn)),
+            conn: Arc::new(std::sync::Mutex::new(conn)),
             data_dir,
         };
         
@@ -89,7 +96,7 @@ impl AccountStore {
     }
     
     pub fn save_account(&self, account: &Account) -> Result<()> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         conn.execute(
             r#"
             INSERT OR REPLACE INTO accounts (
@@ -125,7 +132,7 @@ impl AccountStore {
     }
     
     pub fn get_account(&self, id: &str) -> Result<Option<Account>> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             r#"
             SELECT id, name, color, emoji, avatar_path, order_index,
@@ -142,7 +149,7 @@ impl AccountStore {
     }
     
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             r#"
             SELECT id, name, color, emoji, avatar_path, order_index,
@@ -160,13 +167,13 @@ impl AccountStore {
     }
     
     pub fn delete_account(&self, id: &str) -> Result<()> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
         Ok(())
     }
     
     pub fn next_order(&self) -> Result<i32> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         let max_order: Option<i32> = conn.query_row(
             "SELECT MAX(order_index) FROM accounts",
             [],
@@ -176,7 +183,7 @@ impl AccountStore {
     }
     
     pub fn update_unread_count(&self, id: &str, count: u32) -> Result<()> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         conn.execute(
             "UPDATE accounts SET unread_count = ?1, updated_at = ?2 WHERE id = ?3",
             params![count, chrono::Utc::now().to_rfc3339(), id],
@@ -185,7 +192,7 @@ impl AccountStore {
     }
     
     pub fn update_session_state(&self, id: &str, state: crate::accounts::SessionState) -> Result<()> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         conn.execute(
             "UPDATE accounts SET session_state = ?1, updated_at = ?2 WHERE id = ?3",
             params![format!("{:?}", state), chrono::Utc::now().to_rfc3339(), id],
@@ -194,7 +201,7 @@ impl AccountStore {
     }
     
     pub fn set_last_active(&self, id: &str) -> Result<()> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         conn.execute(
             "UPDATE accounts SET last_active_at = ?1 WHERE id = ?2",
             params![chrono::Utc::now().to_rfc3339(), id],
@@ -209,7 +216,7 @@ impl AccountStore {
     }
     
     pub fn get_last_active(&self) -> Result<Option<String>> {
-        let conn = self.conn.blocking_lock();
+        let conn = self.conn.lock().unwrap();
         let result: Option<String> = conn.query_row(
             "SELECT value FROM metadata WHERE key = 'last_active_account'",
             [],

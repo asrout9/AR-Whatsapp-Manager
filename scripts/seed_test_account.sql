@@ -1,0 +1,2 @@
+INSERT OR REPLACE INTO accounts (id,name,color,emoji,avatar_path,order_index,is_pinned,is_muted,zoom,hibernation_enabled,hibernation_timeout_minutes,proxy,created_at,updated_at,last_active_at,session_state,unread_count,is_in_call)
+VALUES ('test-acct-1','Test Account','#25D366',NULL,NULL,0,0,0,1.0,1,30,NULL,'2026-11-22T12:00:00Z','2026-11-22T12:00:00Z',NULL,'Unknown',0,0);

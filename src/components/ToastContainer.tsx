@@ -4,22 +4,23 @@ import { Toast } from '../store';
 interface ToastContainerProps {
   toasts: Toast[];
   onDismiss: (id: string) => void;
+  sidebarWidth?: number;
 }
 
-export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+export function ToastContainer({ toasts, onDismiss, sidebarWidth = 260 }: ToastContainerProps) {
   if (toasts.length === 0) return null;
 
   return (
     <div className="toast-container" style={{
       position: 'fixed',
-      bottom: 'var(--adwaita-space-4)',
-      right: 'var(--adwaita-space-4)',
+      bottom: 'var(--adwaita-space-3)',
+      left: 'var(--adwaita-space-3)',
       display: 'flex',
       flexDirection: 'column',
       gap: 'var(--adwaita-space-2)',
       zIndex: 'var(--adwaita-z-toast)',
       pointerEvents: 'none',
-      maxWidth: '360px',
+      width: `${Math.max(220, Math.min(380, sidebarWidth - 24))}px`,
     }}>
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
@@ -82,7 +83,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
       pointerEvents: 'auto',
       borderLeftWidth: '4px',
       ...typeStyles[toast.type],
-      animation: 'slideInFromRight var(--adwaita-duration-normal) var(--adwaita-easing)',
+      animation: 'fadeIn var(--adwaita-duration-normal) var(--adwaita-easing)',
     }}>
       <div style={{
         flexShrink: 0,
@@ -99,6 +100,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
           fontWeight: 'var(--adwaita-font-weight-medium)',
           color: 'var(--adwaita-text)',
           marginBottom: toast.message ? 'var(--adwaita-space-1)' : 0,
+          overflowWrap: 'anywhere',
         }}>
           {toast.title}
         </div>
@@ -107,6 +109,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
             fontSize: 'var(--adwaita-font-size-sm)',
             color: 'var(--adwaita-text-secondary)',
             lineHeight: 1.4,
+            overflowWrap: 'anywhere',
           }}>
             {toast.message}
           </div>
@@ -115,7 +118,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
           <button
             className="btn btn-flat btn-sm"
             onClick={() => {
-              toast.action.onClick();
+              toast.action?.onClick();
               onDismiss(toast.id);
             }}
             style={{

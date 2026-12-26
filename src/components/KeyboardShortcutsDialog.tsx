@@ -23,7 +23,7 @@ const shortcuts = [
   ]},
 ];
 
-export function KeyboardShortcutsDialog({ onClose }: { onClose: () => void }) {
+export function KeyboardShortcutsDialog(_props: { onClose: () => void }) {
   const { t } = useTranslation();
 
   return (

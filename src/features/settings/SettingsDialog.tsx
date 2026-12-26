@@ -10,6 +10,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [modifiedSettings, setModifiedSettings] = useState(settings);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    invoke<any>('get_settings')
+      .then((s) => {
+        if (s) {
+          setSettings(s);
+          setModifiedSettings(s);
+        }
+      })
+      .catch((err) => console.error('Failed to load settings in dialog:', err));
+  }, []);
+
   const tabs = [
     { id: 'appearance', label: t('settings.appearance'), icon: '🎨' },
     { id: 'content', label: t('settings.content'), icon: '📱' },
@@ -25,6 +36,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     try {
       await invoke('update_settings', { request: modifiedSettings });
       setSettings(modifiedSettings);
+      if (modifiedSettings.appearance?.theme) {
+        const t = modifiedSettings.appearance.theme.toLowerCase();
+        if (t === 'light' || t === 'dark' || t === 'system') {
+          useStore.getState().setTheme(t);
+        }
+      }
       onClose();
     } catch (error) {
       console.error('Failed to save settings:', error);
@@ -33,7 +50,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const handleChange = <K extends keyof typeof modifiedSettings>(key: K, value: any) => {
+  const handleChange = (key: string, value: any) => {
     setModifiedSettings(prev => ({ ...prev, [key]: value }));
   };
 
@@ -119,20 +136,51 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
 function AppearanceSettings({ settings, onChange }: { settings: any; onChange: (key: string, value: any) => void }) {
   const { t } = useTranslation();
+  const currentTheme = (settings.appearance?.theme || 'system').toLowerCase();
+
+  const themeOptions = [
+    { id: 'system', label: t('settings.themeSystem') || 'System', icon: '🖥️', desc: 'Follow system style' },
+    { id: 'light', label: t('settings.themeLight') || 'Light', icon: '☀️', desc: 'Light appearance' },
+    { id: 'dark', label: t('settings.themeDark') || 'Dark', icon: '🌙', desc: 'Dark appearance' },
+  ];
 
   return (
     <div className="settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--adwaita-space-6)' }}>
       <SettingGroup title={t('settings.theme')}>
-        <SelectSetting
-          label={t('settings.theme')}
-          value={settings.appearance?.theme || 'system'}
-          options={[
-            { value: 'system', label: t('settings.themeSystem') },
-            { value: 'light', label: t('settings.themeLight') },
-            { value: 'dark', label: t('settings.themeDark') },
-          ]}
-          onChange={(v) => onChange('appearance', { ...settings.appearance, theme: v })}
-        />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--adwaita-space-3)' }}>
+          {themeOptions.map((item) => {
+            const isSelected = currentTheme === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onChange('appearance', { ...settings.appearance, theme: item.id })}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 'var(--adwaita-space-2)',
+                  padding: 'var(--adwaita-space-4) var(--adwaita-space-3)',
+                  borderRadius: 'var(--adwaita-radius-lg)',
+                  border: isSelected ? '2px solid var(--adwaita-accent-bg)' : '1px solid var(--adwaita-border)',
+                  backgroundColor: isSelected ? 'var(--adwaita-sidebar-row-active)' : 'var(--adwaita-card-bg)',
+                  color: 'var(--adwaita-text)',
+                  cursor: 'pointer',
+                  transition: 'all var(--adwaita-duration-fast)',
+                  boxShadow: isSelected ? '0 0 0 1px var(--adwaita-accent-bg)' : 'var(--adwaita-shadow-sm)',
+                }}
+              >
+                <span style={{ fontSize: '1.75rem' }}>{item.icon}</span>
+                <span style={{ fontWeight: isSelected ? 'var(--adwaita-font-weight-bold)' : 'var(--adwaita-font-weight-medium)', fontSize: 'var(--adwaita-font-size-base)' }}>
+                  {item.label}
+                </span>
+                <span style={{ fontSize: 'var(--adwaita-font-size-sm)', color: 'var(--adwaita-text-secondary)', textAlign: 'center' }}>
+                  {item.desc}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </SettingGroup>
 
       <SettingGroup title={t('settings.uiScale')}>
@@ -310,11 +358,19 @@ function PrivacySettings({ settings, onChange }: { settings: any; onChange: (key
 
   const handleSetPin = async () => {
     if (newPin !== confirmPin) {
-      alert('PINs do not match');
+      useStore.getState().addToast({
+        type: 'warning',
+        title: 'App Lock',
+        message: 'PINs do not match.',
+      });
       return;
     }
     if (newPin.length < 4) {
-      alert('PIN must be at least 4 characters');
+      useStore.getState().addToast({
+        type: 'warning',
+        title: 'App Lock',
+        message: 'PIN must be at least 4 characters.',
+      });
       return;
     }
     try {
@@ -403,6 +459,32 @@ function PrivacySettings({ settings, onChange }: { settings: any; onChange: (key
 
 function BehaviorSettings({ settings, onChange }: { settings: any; onChange: (key: string, value: any) => void }) {
   const { t } = useTranslation();
+  const [protocolRegistered, setProtocolRegistered] = useState<boolean | null>(null);
+  const [registeringProtocol, setRegisteringProtocol] = useState(false);
+
+  useEffect(() => {
+    invoke<boolean>('is_protocol_handler_registered')
+      .then((res) => setProtocolRegistered(res))
+      .catch(() => setProtocolRegistered(null));
+  }, []);
+
+  const handleRegisterProtocol = async () => {
+    setRegisteringProtocol(true);
+    try {
+      const ok = await invoke<boolean>('register_protocol_handler');
+      setProtocolRegistered(ok);
+      useStore.getState().addToast({
+        type: ok ? 'success' : 'warning',
+        title: ok ? 'Browser link handler registered' : 'Could not register handler',
+        message: ok ? 'whatsapp:// links from browsers will now open in this app.' : undefined,
+        duration: 4000,
+      });
+    } catch (error) {
+      console.error('register_protocol_handler failed:', error);
+    } finally {
+      setRegisteringProtocol(false);
+    }
+  };
 
   return (
     <div className="settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--adwaita-space-6)' }}>
@@ -434,6 +516,37 @@ function BehaviorSettings({ settings, onChange }: { settings: any; onChange: (ke
           ]}
           onChange={(v) => onChange('behavior', { ...settings.behavior, openLinksIn: v })}
         />
+        <div
+          className="setting-row"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--adwaita-space-3)',
+            padding: 'var(--adwaita-space-2) 0',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <span style={{ color: 'var(--adwaita-text)', fontWeight: 'var(--adwaita-font-weight-medium)' }}>
+              Open WhatsApp links from browser (whatsapp://)
+            </span>
+            <span style={{ color: 'var(--adwaita-text-secondary)', fontSize: 'var(--adwaita-font-size-sm)' }}>
+              {protocolRegistered === null
+                ? 'Checking registration...'
+                : protocolRegistered
+                  ? 'Registered as the handler for whatsapp:// and wa:// links'
+                  : 'Not currently registered as the default handler'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={protocolRegistered ? 'btn btn-secondary' : 'btn btn-primary'}
+            onClick={handleRegisterProtocol}
+            disabled={registeringProtocol}
+          >
+            {registeringProtocol ? 'Registering...' : protocolRegistered ? 'Re-register' : 'Set as Default'}
+          </button>
+        </div>
       </SettingGroup>
     </div>
   );
@@ -480,8 +593,9 @@ function PerformanceSettings({ settings, onChange }: { settings: any; onChange: 
   );
 }
 
-function AdvancedSettings({ settings, onChange }: { settings: any; onChange: (key: string, value: any) => void }) {
+function AdvancedSettings(_props: { settings: any; onChange: (key: string, value: any) => void }) {
   const { t } = useTranslation();
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   const handleOpenDataFolder = async () => {
     await invoke('open_data_folder');
@@ -514,9 +628,31 @@ function AdvancedSettings({ settings, onChange }: { settings: any; onChange: (ke
       </SettingGroup>
 
       <SettingGroup title="Danger Zone">
-        <button className="btn btn-destructive" onClick={() => { if (confirm('Reset all settings and data?')) invoke('reset_settings'); }} style={{ width: '100%', justifyContent: 'flex-start' }}>
-          🗑️ {t('settings.resetApp')}
-        </button>
+        {showResetConfirm ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--adwaita-space-2)', padding: 'var(--adwaita-space-3)', border: '1px solid var(--adwaita-error-bg)', borderRadius: 'var(--adwaita-radius-md)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--adwaita-font-size-sm)', color: 'var(--adwaita-error-bg)', fontWeight: 'bold' }}>
+              Are you sure? This will delete all settings and local accounts!
+            </p>
+            <div style={{ display: 'flex', gap: 'var(--adwaita-space-2)' }}>
+              <button
+                className="btn btn-destructive"
+                onClick={() => {
+                  setShowResetConfirm(false);
+                  invoke('reset_settings');
+                }}
+              >
+                Yes, Reset All
+              </button>
+              <button className="btn btn-secondary" onClick={() => setShowResetConfirm(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="btn btn-destructive" onClick={() => setShowResetConfirm(true)} style={{ width: '100%', justifyContent: 'flex-start' }}>
+            🗑️ {t('settings.resetApp')}
+          </button>
+        )}
       </SettingGroup>
     </div>
   );
@@ -636,11 +772,15 @@ function SelectSetting({ label, value, options, onChange }: {
   options: { value: string; label: string }[]; 
   onChange: (value: string) => void;
 }) {
+  const normVal = (value || '').toLowerCase();
+  const matched = options.find((o) => o.value.toLowerCase() === normVal);
+  const currentValue = matched ? matched.value : (options[0]?.value || '');
+
   return (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--adwaita-space-1)' }}>
       <span style={{ fontSize: 'var(--adwaita-font-size-sm)', color: 'var(--adwaita-text-secondary)' }}>{label}</span>
       <select
-        value={value}
+        value={currentValue}
         onChange={(e) => onChange(e.target.value)}
         className="input"
         style={{ padding: 'var(--adwaita-space-2) var(--adwaita-space-3)' }}
